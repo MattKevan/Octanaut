@@ -439,3 +439,76 @@ test('a newer autosave of the same song does not ask', async () => {
   assert.equal(await mw.storage.saveNow(), true);
   assert.equal((await mw.storage.adapter.load()).snapshot.songList[0].blocks[0].rows[5][0].note, 20);
 });
+
+/* A page that is closing gets no more turns, so a save on exit only lands if
+   the whole write is requested at once. */
+const { IDBDatabase, IDBObjectStore } = require('fake-indexeddb');
+
+async function openTab() {
+  const { mw, app } = setup({ indexedDB });
+  mw.app = app;
+  mw.storage.init();
+  return { mw, app, save(name) { app.song.name = name; mw.storage.schedule(); return mw.storage.saveNow(); } };
+}
+const slotName = async slot => {
+  const record = await idbRequest('snapshots', 'readonly', store => store.get(slot));
+  return record && record.snapshot.songList[0].name;
+};
+const pointer = async () => (await idbRequest('meta', 'readonly', store => store.get('current'))).slot;
+
+test('a save after restore requests its whole write at once', async t => {
+  const { mw, save } = await openTab();
+  await mw.storage.clear();
+  await mw.storage.restore();
+  const started = t.mock.method(IDBDatabase.prototype, 'transaction');
+  const saving = save('exit');
+  const calls = started.mock.calls.map(call => [Array.from(call.arguments[0]), call.arguments[1]]);
+  assert.deepEqual(calls, [[['snapshots', 'meta'], 'readwrite']]);
+  assert.equal(await saving, true);
+  assert.equal(await slotName(await pointer()), 'exit');
+});
+
+test('a failed save leaves both the song and the pointer as they were', async t => {
+  const { mw, save } = await openTab();
+  await mw.storage.clear();
+  await mw.storage.restore();
+  await save('first');
+  await save('second');
+  const put = IDBObjectStore.prototype.put;
+  const broken = t.mock.method(IDBObjectStore.prototype, 'put', function (...args) {
+    if (this.name === 'meta') throw new Error('no pointer');
+    return put.apply(this, args);
+  });
+  assert.equal(await save('third'), false);
+  assert.equal(mw.storage.state, 'error');
+  broken.mock.restore();
+  assert.equal(await pointer(), 'b');
+  assert.equal(await slotName('a'), 'first');
+  assert.equal(await slotName('b'), 'second');
+  assert.equal(await save('fourth'), true);
+  assert.equal(await pointer(), 'a');
+  assert.equal(await slotName('b'), 'second');
+});
+
+test('two saves in quick succession use different slots', async () => {
+  const { mw, save } = await openTab();
+  await mw.storage.clear();
+  await mw.storage.restore();
+  assert.deepEqual(await Promise.all([save('one'), save('two')]), [true, true]);
+  assert.equal(await slotName('a'), 'one');
+  assert.equal(await slotName('b'), 'two');
+  assert.equal(await pointer(), 'b');
+});
+
+test('a tab taking over follows the slot order it has just read', async () => {
+  const first = await openTab();
+  await first.mw.storage.clear();
+  await first.save('one');
+  const second = await openTab();
+  await second.mw.storage.restore();
+  await first.save('two');
+  await second.mw.storage.adapter.load();
+  await second.save('three');
+  assert.equal(await pointer(), 'a');
+  assert.equal(await slotName('b'), 'two');
+});

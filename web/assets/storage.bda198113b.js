@@ -223,11 +223,17 @@
   }
 
   /* Browser adapter: snapshots and the pointer live in two object stores.
-     Writing the inactive slot before the pointer means a crash leaves the
-     previous good snapshot reachable. */
+     Both are written in one transaction to the inactive slot, so a failed save
+     changes nothing and the previous good snapshot stays reachable. */
   function createIdbAdapter() {
     /** @type {Promise<IDBDatabase> | null} */
     let opening = null;
+    /* The open connection and the slot in use, kept so that a save on exit can
+       start its write at once. `undefined` means the slot has to be read. */
+    /** @type {IDBDatabase | null} */
+    let connection = null;
+    /** @type {string | null | undefined} */
+    let current;
 
     function db() {
       if (!opening) {
@@ -238,7 +244,12 @@
             if (!database.objectStoreNames.contains('snapshots')) database.createObjectStore('snapshots');
             if (!database.objectStoreNames.contains('meta')) database.createObjectStore('meta');
           };
-          request.onsuccess = () => resolve(request.result);
+          request.onsuccess = () => {
+            const database = request.result;
+            connection = database;
+            database.onclose = () => { connection = null; opening = null; };
+            resolve(database);
+          };
           request.onerror = () => reject(request.error);
           request.onblocked = () => reject(new Error('IndexedDB is blocked by another tab'));
         });
@@ -262,23 +273,38 @@
     }
 
     /**
-     * @param {string} store
-     * @param {any} value
-     * @param {IDBValidKey} key
+     * Everything up to the commit runs before this returns: a page that is
+     * closing may never get another turn.
+     * @param {IDBDatabase} database
+     * @param {any} snapshot
+     * @param {number} savedAt
      */
-    function put(store, value, key) {
-      return db().then(database => new Promise((resolve, reject) => {
-        const tx = database.transaction(store, 'readwrite');
-        tx.objectStore(store).put(value, key);
+    function write(database, snapshot, savedAt) {
+      const slot = current === 'a' ? 'b' : 'a';
+      return new Promise((resolve, reject) => {
+        const tx = database.transaction(['snapshots', 'meta'], 'readwrite');
+        const failed = error => {
+          current = undefined;
+          reject(error);
+        };
         tx.oncomplete = () => resolve(true);
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error);
-      }));
+        tx.onabort = () => failed(tx.error);
+        try {
+          tx.objectStore('snapshots').put({ snapshot, savedAt }, slot);
+          tx.objectStore('meta').put({ slot, savedAt }, 'current');
+          current = slot;
+          if (tx.commit) tx.commit();
+        } catch (error) {
+          failed(error);
+          tx.abort();
+        }
+      });
     }
 
     return {
       async load() {
         const meta = await get('meta', 'current');
+        current = meta ? meta.slot : null;
         const order = meta
           ? [meta.slot, meta.slot === 'a' ? 'b' : 'a']
           : ['a', 'b'];
@@ -291,10 +317,11 @@
         return null;
       },
       async store(snapshot, savedAt) {
-        const meta = await get('meta', 'current');
-        const slot = meta && meta.slot === 'a' ? 'b' : 'a';
-        await put('snapshots', { snapshot, savedAt }, slot);
-        await put('meta', { slot, savedAt }, 'current');
+        if (!connection || current === undefined) {
+          const meta = await get('meta', 'current');
+          current = meta ? meta.slot : null;
+        }
+        await write(connection || await db(), snapshot, savedAt);
       },
       async clear() {
         const database = await db();
@@ -302,6 +329,7 @@
           const tx = database.transaction(['snapshots', 'meta'], 'readwrite');
           tx.objectStore('snapshots').clear();
           tx.objectStore('meta').clear();
+          current = null;
           tx.oncomplete = () => resolve(true);
           tx.onerror = () => reject(tx.error);
         });
