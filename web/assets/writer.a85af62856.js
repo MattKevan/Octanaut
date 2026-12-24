@@ -110,17 +110,31 @@
     return buffer;
   };
 
+  function synthWaves(inst) {
+    const waves = inst.synth.waveforms;
+    return waves.length ? waves : [MW.sineTable(32)];
+  }
+
+  /* Waveform 0 of a hybrid is a whole sample: a 6-byte sample header, then
+     the data padded to a word. The rest are a word count and the data. */
+  function isHybridSample(inst, index) {
+    return inst.type === 'hybrid' && index === 0;
+  }
+
+  function waveSize(inst, wf, index) {
+    return isHybridSample(inst, index)
+      ? 6 + wf.length + (wf.length & 1)
+      : 2 + (wf.length & ~1);
+  }
+
   function synthSize(inst) {
-    const syn = inst.synth;
-    if (!syn) return 6;
-    let size = SYNTH_HDR + 64 * 4;
-    for (const wf of syn.waveforms) size += 2 + (wf.length & ~1);
-    return size;
+    if (!inst.synth) return 6;
+    return synthWaves(inst).reduce((size, wf, i) => size + waveSize(inst, wf, i), SYNTH_HDR + 64 * 4);
   }
 
   function writeSynth(dv, off, inst) {
     const syn = inst.synth;
-    const waves = syn.waveforms.length ? syn.waveforms : [MW.sineTable(32)];
+    const waves = synthWaves(inst);
     const start = off;
     dv.setUint32(off, synthSize(inst), false); off += 4;
     dv.setInt16(off, inst.type === 'hybrid' ? -2 : -1, false); off += 2;
@@ -145,11 +159,19 @@
       if (i >= waves.length) { dv.setUint32(ptrBase + i * 4, 0, false); continue; }
       dv.setUint32(ptrBase + i * 4, dataOff - start, false);
       const wf = waves[i];
-      dv.setUint16(dataOff, (wf.length / 2) | 0, false);
-      for (let k = 0; k < wf.length; k++) {
-        dv.setInt8(dataOff + 2 + k, Math.max(-128, Math.min(127, Math.round(wf[k] * 127))));
+      const sample = isHybridSample(inst, i);
+      const length = sample ? wf.length : wf.length & ~1;
+      if (sample) {
+        dv.setUint32(dataOff, length, false);
+        dv.setInt16(dataOff + 4, 0, false);
+      } else {
+        dv.setUint16(dataOff, length / 2, false);
       }
-      dataOff += 2 + (wf.length & ~1);
+      const data = dataOff + (sample ? 6 : 2);
+      for (let k = 0; k < length; k++) {
+        dv.setInt8(data + k, Math.max(-128, Math.min(127, Math.round(wf[k] * 127))));
+      }
+      dataOff += waveSize(inst, wf, i);
     }
   }
 

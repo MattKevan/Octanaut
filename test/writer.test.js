@@ -110,3 +110,39 @@ test('8SVX mixes stereo to mono instead of dropping a channel', () => {
   const loaded = mw.loadInstrument(mw.write8SVX(i));
   assert.deepEqual(Array.from(loaded.data).map(v => Math.round(v * 128)), [64, 0]);
 });
+
+const near = (got, want) => {
+  assert.equal(got.length, want.length);
+  want.forEach((v, i) => assert.ok(Math.abs(got[i] - v) < 0.02, `sample ${i}: ${got[i]} for ${v}`));
+};
+const ramp = n => Float32Array.from({ length: n }, (_, i) => i / n - 0.5);
+
+for (const version of [0, 1]) {
+  for (const length of [32, 33]) {
+    test(`MMD${version} round-trips a ${length}-sample hybrid`, () => {
+      const mw = runtime(['loaders', 'writer']); const s = mw.createSong();
+      const h = s.instruments[0] = mw.createInstrument('hybrid');
+      h.synth = mw.createSynth();
+      h.synth.waveforms = [ramp(length), ramp(64)];
+      const next = s.instruments[1] = mw.createInstrument('sample');
+      next.data = ramp(40);
+      const out = mw.loadModule(mw['writeMMD' + version](s)).instruments;
+      assert.equal(out[0].type, 'hybrid');
+      near(out[0].synth.waveforms[0], ramp(length));
+      near(out[0].data, ramp(length));
+      near(out[0].synth.waveforms[1], ramp(64));
+      near(out[1].data, ramp(40));
+    });
+  }
+
+  test(`MMD${version} makes room for the default synth waveform`, () => {
+    const mw = runtime(['loaders', 'writer']); const s = mw.createSong();
+    const i = s.instruments[0] = mw.createInstrument('synth');
+    i.synth = mw.createSynth(); i.synth.waveforms = [];
+    const next = s.instruments[1] = mw.createInstrument('sample');
+    next.data = ramp(40);
+    const out = mw.loadModule(mw['writeMMD' + version](s)).instruments;
+    near(out[0].synth.waveforms[0], mw.sineTable(32));
+    near(out[1].data, ramp(40));
+  });
+}
