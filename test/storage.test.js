@@ -383,3 +383,59 @@ test('gaining the lock runs the takeover check', async () => {
   assert.equal(mw.storage.leader, true);
   assert.equal(checks, 1);
 });
+
+test('the blank buffer the synth editor adds is not a change, a drawn one is', () => {
+  const { mw, song, inst } = setup();
+  inst.synth = mw.createSynth();
+  const before = mw.songFingerprint([song]);
+  inst.synth.buffer = new Float32Array(32);
+  assert.equal(mw.songFingerprint([song]), before);
+  inst.synth.buffer[4] = 0.5;
+  assert.notEqual(mw.songFingerprint([song]), before);
+});
+
+test('defaults the panels fill in are not a change', () => {
+  const { mw, song } = setup();
+  const every = value => Object.fromEntries(Array.from({ length: 16 }, (_, i) => [i, value]));
+  assert.equal(
+    mw.songFingerprint([song], {
+      midiMessages: [{ name: '', data: [] }],
+      midiMap: Array.from({ length: 128 }, () => ({ kind: 'note' })),
+      notaInstruments: { 1: { hide: false, transpose: 0 } },
+      notaPresets: [{ tracks: every(true), ghost: {}, track: null }, { tracks: every(false), ghost: {}, track: null }],
+      keySig: { count: 0, flat: false },
+      timeSig: 4,
+      octave: 3
+    }),
+    mw.songFingerprint([song], {})
+  );
+});
+
+for (const [name, workspace] of Object.entries({
+  'a MIDI message': { midiMessages: [{ name: 'reset', data: [0xf0, 0xf7] }] },
+  'a MIDI map entry': { midiMap: [{ kind: 'note' }, { kind: 'fn', fn: 'Play song' }] },
+  'an instrument transpose': { notaInstruments: { 2: { hide: false, transpose: 12 } } },
+  'a notation preset': { notaPresets: [{ tracks: { 0: true }, ghost: {}, track: null }] },
+  'a key signature': { keySig: { count: 2, flat: true } },
+  'a time signature': { timeSig: 3 }
+})) {
+  test(`${name} entered in the waiting tab is not replaced without asking`, async () => {
+    const { mw, app, calls, store } = await waitingTab(false);
+    await store('newer', 200);
+    Object.assign(app, workspace);
+    assert.equal(await mw.storage.takeOver(), 'mine');
+    assert.equal(calls.asked.length, 1);
+    assert.deepEqual(calls.applied, []);
+  });
+}
+
+test('a newer autosave of the same song does not ask', async () => {
+  const { mw, app, calls, store } = await waitingTab(false);
+  await store('sketch', 200);
+  app.song.blocks[0].rows[5][0].note = 20;
+  assert.equal(await mw.storage.takeOver(), 'kept');
+  assert.deepEqual(calls.asked, []);
+  assert.deepEqual(calls.applied, []);
+  assert.equal(await mw.storage.saveNow(), true);
+  assert.equal((await mw.storage.adapter.load()).snapshot.songList[0].blocks[0].rows[5][0].note, 20);
+});

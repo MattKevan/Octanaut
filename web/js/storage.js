@@ -122,11 +122,34 @@
     };
   };
 
-  /* A short hash of what the songs contain, for telling an edited song from
-     one that has only been looked at or played. View state and engine caches
-     start with an underscore and are left out. `multis` repeats the list, and
+  /* The parts of the workspace a person writes, rather than how the editor is
+     set up. Entries still at the defaults the panels fill in are dropped, so
+     opening a panel does not count as a change. */
+  function authoredWorkspace(source) {
+    const from = source || {};
+    const values = map => Object.entries(map || {});
+    const on = map => values(map).filter(([, value]) => value).map(([key]) => key);
+    const allTracks = Array.from({ length: 16 }, (_, i) => String(i)).join();
+    const key = from.keySig;
+    return {
+      messages: (from.midiMessages || []).filter(m => m && (m.name || (m.data && m.data.length))),
+      map: values(from.midiMap).filter(([, entry]) => entry && entry.kind !== 'note'),
+      instruments: values(from.notaInstruments).filter(([, o]) => o && (o.hide || o.transpose)),
+      presets: values(from.notaPresets)
+        .filter(([, preset]) => preset)
+        .map(([index, preset]) => [index, on(preset.tracks).join(), on(preset.ghost).join(), preset.track ?? null])
+        .filter(([index, tracks, ghost, track]) => tracks !== (index === '0' ? allTracks : '') || ghost || track !== null),
+      key: key && key.count ? [key.count, !!key.flat] : null,
+      time: from.timeSig || 4
+    };
+  }
+
+  /* A short hash of the songs and the work around them, for telling an edited
+     song from one that has only been looked at or played. View state and engine caches
+     start with an underscore and are left out, as is the blank copy buffer the
+     synth editor adds when it opens. `multis` repeats the list, and
      the instruments are shared, so each is read once. */
-  MW.songFingerprint = function (songList) {
+  MW.songFingerprint = function (songList, workspace) {
     let hash = 0x811c9dc5;
     const byte = n => { hash = Math.imul(hash ^ n, 0x01000193); };
     const text = str => {
@@ -137,6 +160,8 @@
       }
       byte(0xff);
     };
+    const isBlank = value => ArrayBuffer.isView(value) &&
+      /** @type {Float32Array} */ (value).every(sample => sample === 0);
     const walk = (value, skip) => {
       if (ArrayBuffer.isView(value)) {
         const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
@@ -149,6 +174,7 @@
         text('{');
         for (const key of Object.keys(value)) {
           if (key[0] === '_' || (skip && skip.includes(key))) continue;
+          if (key === 'buffer' && isBlank(value[key])) continue;
           text(key);
           walk(value[key], null);
         }
@@ -158,6 +184,7 @@
       }
     };
     songList.forEach((song, i) => walk(song, i ? ['multis', 'instruments'] : ['multis']));
+    walk(authoredWorkspace(workspace), null);
     return (hash >>> 0).toString(16);
   };
 
@@ -313,7 +340,7 @@
     /* Nothing is written while a takeover is being settled. */
     _holding: false,
     _takeOverDue: false,
-    /* Fingerprint of the song as last read from the autosave. */
+    /* Fingerprint of the work as last read from the autosave. */
     _baseline: '',
 
     init() {
@@ -404,7 +431,7 @@
 
     _fingerprint() {
       const app = MW.app;
-      return app && app.song ? MW.songFingerprint(app.songList || [app.song]) : '';
+      return app && app.song ? MW.songFingerprint(app.songList || [app.song], app) : '';
     },
 
     /** @param {string} state */
@@ -414,8 +441,9 @@
     },
 
     /* This tab has just become the writer. The tab that closed may have saved
-       a newer song, so compare before writing: load it if nothing changed
-       here, and ask if both songs changed.
+       a newer song, so compare before writing: keep this one if the stored
+       song did not change, load the stored one if nothing changed here, and
+       ask if both did.
        @returns {Promise<'kept' | 'loaded' | 'mine' | 'waiting' | 'retry'>} */
     async takeOver() {
       if (this.paused) {
@@ -427,14 +455,19 @@
       try {
         const found = this.adapter ? await this.adapter.load() : null;
         /* Not `>`: a clock change must not hide a newer save. */
-        if (!found || found.savedAt === this.savedAt) {
+        const current = this._fingerprint();
+        const stored = found && found.savedAt !== this.savedAt
+          ? MW.songFingerprint(found.snapshot.songList, found.snapshot.workspace)
+          : this._baseline;
+        /* Looking around also saves, so a newer time alone is not a new song. */
+        if (!found || found.savedAt === this.savedAt || stored === this._baseline || stored === current) {
           this._holding = false;
           this._setState(this.adapter ? 'idle' : 'off');
           this.schedule();
           return 'kept';
         }
 
-        const changed = !this._baseline || this._fingerprint() !== this._baseline;
+        const changed = !this._baseline || current !== this._baseline;
         if (changed || !this.host) {
           this._setState('conflict');
           if (!this.host) return 'waiting';
