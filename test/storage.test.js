@@ -252,3 +252,134 @@ test('the IndexedDB adapter saves, restores and falls back to the other slot', a
   await mw.storage.clear();
   assert.equal(await mw.storage.restore(), null);
 });
+
+async function waitingTab(edit) {
+  const { mw, app } = setup();
+  mw.app = app;
+  mw.storage.init();
+  mw.storage.use(mw.storage.memoryAdapter());
+  const store = async (name, savedAt) => {
+    const snap = mw.storageSnapshot(app);
+    snap.name = snap.songList[0].name = name;
+    await mw.storage.adapter.store(snap, savedAt);
+  };
+  await store('sketch', 100);
+  await mw.storage.restore();
+  mw.storage.leader = false;
+  mw.storage.ready();
+  const calls = { applied: [], asked: [], answer: 'mine' };
+  mw.storage.host = {
+    apply(snap) { calls.applied.push(snap.name); mw.storage.schedule(); },
+    async choose(info) { calls.asked.push({ ...info }); return calls.answer; }
+  };
+  if (edit) app.song.blocks[0].rows[5][0].note = 20;
+  mw.storage.leader = true;
+  return { mw, app, calls, store };
+}
+const storedName = async mw => (await mw.storage.adapter.load()).snapshot.songList[0].name;
+
+test('the fingerprint follows song content, not view state', () => {
+  const { mw, song, inst } = setup();
+  const before = mw.songFingerprint([song]);
+  inst._abuf = {}; inst._view = { a: 1 };
+  assert.equal(mw.songFingerprint([song]), before);
+  inst.data[1] = -0.25;
+  const sample = mw.songFingerprint([song]);
+  assert.notEqual(sample, before);
+  song.blocks[0].rows[9][1].dat = 3;
+  assert.notEqual(mw.songFingerprint([song]), sample);
+});
+
+test('takeover keeps this song when no newer autosave exists', async () => {
+  const { mw, calls } = await waitingTab(true);
+  assert.equal(await mw.storage.takeOver(), 'kept');
+  assert.deepEqual(calls.asked, []);
+  assert.equal(await mw.storage.saveNow(), true);
+});
+
+test('takeover loads a newer autosave when this song is unchanged', async () => {
+  const { mw, calls, store } = await waitingTab(false);
+  await store('newer', 200);
+  assert.equal(await mw.storage.takeOver(), 'loaded');
+  assert.deepEqual(calls.applied, ['newer']);
+  assert.deepEqual(calls.asked, []);
+  assert.equal(mw.storage.savedAt, 200);
+  assert.equal(await mw.storage.saveNow(), false);
+  assert.equal(await storedName(mw), 'newer');
+});
+
+test('nothing is written while the choice is open', async () => {
+  const { mw, store } = await waitingTab(true);
+  await store('newer', 200);
+  let answer;
+  const asked = new Promise(resolve => {
+    mw.storage.host.choose = () => { resolve(); return new Promise(r => { answer = r; }); };
+  });
+  const done = mw.storage.takeOver();
+  await asked;
+  assert.equal(mw.storage.state, 'conflict');
+  mw.storage.schedule();
+  assert.equal(await mw.storage.saveNow(), false);
+  assert.equal(await storedName(mw), 'newer');
+  answer('mine');
+  assert.equal(await done, 'mine');
+  assert.equal(await mw.storage.saveNow(), true);
+  assert.equal(await storedName(mw), 'sketch');
+});
+
+test('choosing the newer autosave loads it', async () => {
+  const { mw, calls, store } = await waitingTab(true);
+  await store('newer', 200);
+  calls.answer = 'newer';
+  assert.equal(await mw.storage.takeOver(), 'loaded');
+  assert.deepEqual(calls.asked, [{ mineName: 'sketch', newerName: 'newer', newerSavedAt: 200 }]);
+  assert.deepEqual(calls.applied, ['newer']);
+});
+
+test('an edit made while the autosave loads counts as a change', async () => {
+  const { mw, app, calls, store } = await waitingTab(false);
+  await store('newer', 200);
+  const load = mw.storage.adapter.load;
+  mw.storage.adapter.load = async () => {
+    const found = await load();
+    app.song.blocks[0].rows[7][0].note = 9;
+    return found;
+  };
+  await mw.storage.takeOver();
+  assert.equal(calls.asked.length, 1);
+});
+
+test('an unreadable autosave is never overwritten', async () => {
+  const { mw } = await waitingTab(true);
+  mw.storage.adapter.load = async () => { throw new Error('unreadable'); };
+  assert.equal(await mw.storage.takeOver(), 'retry');
+  mw.storage.schedule();
+  assert.equal(await mw.storage.saveNow(), false);
+  assert.equal(mw.storage.state, 'error');
+});
+
+test('a lock gained during boot waits for ready', async () => {
+  const { mw, calls, store } = await waitingTab(false);
+  await store('newer', 200);
+  mw.storage.paused = true;
+  assert.equal(await mw.storage.takeOver(), 'waiting');
+  assert.deepEqual(calls.applied, []);
+  mw.storage.ready();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.applied, ['newer']);
+});
+
+test('gaining the lock runs the takeover check', async () => {
+  let free = false;
+  const locks = { request: async (name, options, fn) => { fn(free ? {} : null); } };
+  const { mw, app } = setup({ navigator: { locks } });
+  mw.app = app;
+  mw.storage.init();
+  assert.equal(mw.storage.leader, false);
+  let checks = 0;
+  mw.storage.takeOver = async () => { checks++; return 'kept'; };
+  free = true;
+  mw.storage.claimLock();
+  assert.equal(mw.storage.leader, true);
+  assert.equal(checks, 1);
+});

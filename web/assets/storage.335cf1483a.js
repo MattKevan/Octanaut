@@ -24,6 +24,7 @@
   const DB_VERSION = 1;
   const SNAPSHOT_VERSION = 1;
   const SAVE_DELAY = 1200;
+  const RETRY_DELAY = 3000;
 
   /* Editor state worth restoring. Derived state (songList, song, cursor),
      audio nodes, timers and transient input state are handled separately or
@@ -119,6 +120,45 @@
       currentIns: snap.currentIns || 1,
       workspace: snap.workspace || {}
     };
+  };
+
+  /* A short hash of what the songs contain, for telling an edited song from
+     one that has only been looked at or played. View state and engine caches
+     start with an underscore and are left out. `multis` repeats the list, and
+     the instruments are shared, so each is read once. */
+  MW.songFingerprint = function (songList) {
+    let hash = 0x811c9dc5;
+    const byte = n => { hash = Math.imul(hash ^ n, 0x01000193); };
+    const text = str => {
+      for (let i = 0; i < str.length; i++) {
+        const code = str.charCodeAt(i);
+        byte(code & 255);
+        byte(code >> 8);
+      }
+      byte(0xff);
+    };
+    const walk = (value, skip) => {
+      if (ArrayBuffer.isView(value)) {
+        const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        text('bytes' + bytes.length);
+        for (let i = 0; i < bytes.length; i++) byte(bytes[i]);
+      } else if (Array.isArray(value)) {
+        text('[' + value.length);
+        for (let i = 0; i < value.length; i++) walk(value[i], null);
+      } else if (value && typeof value === 'object') {
+        text('{');
+        for (const key of Object.keys(value)) {
+          if (key[0] === '_' || (skip && skip.includes(key))) continue;
+          text(key);
+          walk(value[key], null);
+        }
+        text('}');
+      } else {
+        text(typeof value + String(value));
+      }
+    };
+    songList.forEach((song, i) => walk(song, i ? ['multis', 'instruments'] : ['multis']));
+    return (hash >>> 0).toString(16);
   };
 
   /* ------------------------------------------------------------ adapters */
@@ -266,6 +306,15 @@
     _tabId: '',
     _claiming: false,
     _lockTimer: 0,
+    /* The app's side of a takeover: load a snapshot, or ask which song to
+       keep. See takeOver.
+       @type {null | { apply(snapshot: any): void, choose(info: { mineName: string, newerName: string, newerSavedAt: number }): Promise<'mine' | 'newer'> }} */
+    host: null,
+    /* Nothing is written while a takeover is being settled. */
+    _holding: false,
+    _takeOverDue: false,
+    /* Fingerprint of the song as last read from the autosave. */
+    _baseline: '',
 
     init() {
       if (this._inited) return this;
@@ -308,7 +357,7 @@
 
     /* One writer at a time. The lock is held for the life of the tab; a second
        tab stays readable, shows OTHER TAB, and takes over if the leader
-       closes. Browsers without Web Locks simply keep the old single-tab
+       closes, once takeOver has compared the two songs. Browsers without Web Locks simply keep the old single-tab
        behaviour. */
     claimLock() {
       if (this._claiming) return;
@@ -332,20 +381,90 @@
           const wasLeader = this.leader;
           this.leader = true;
           if (this._lockTimer) { clearInterval(this._lockTimer); this._lockTimer = 0; }
-          if (!wasLeader) {
-            this.state = 'idle';
-            MW.emit('save', { state: 'idle', savedAt: this.savedAt });
-            /* Pick up any work done while this tab was waiting. */
-            this.schedule();
-          }
+          if (!wasLeader) this.takeOver();
           return new Promise(() => {});
         }).catch(() => {
           this._claiming = false;
+          const wasLeader = this.leader;
           this.leader = true;
+          if (!wasLeader) this.takeOver();
         });
       } catch (e) {
         this._claiming = false;
         this.leader = true;
+      }
+    },
+
+    /* Boot has finished restoring: start watching for edits. */
+    ready() {
+      this.paused = false;
+      this._baseline = this._fingerprint();
+      if (this._takeOverDue) this.takeOver();
+    },
+
+    _fingerprint() {
+      const app = MW.app;
+      return app && app.song ? MW.songFingerprint(app.songList || [app.song]) : '';
+    },
+
+    /** @param {string} state */
+    _setState(state) {
+      this.state = state;
+      MW.emit('save', { state, savedAt: this.savedAt });
+    },
+
+    /* This tab has just become the writer. The tab that closed may have saved
+       a newer song, so compare before writing: load it if nothing changed
+       here, and ask if both songs changed.
+       @returns {Promise<'kept' | 'loaded' | 'mine' | 'waiting' | 'retry'>} */
+    async takeOver() {
+      if (this.paused) {
+        this._takeOverDue = true;
+        return 'waiting';
+      }
+      this._takeOverDue = false;
+      this._holding = true;
+      try {
+        const found = this.adapter ? await this.adapter.load() : null;
+        /* Not `>`: a clock change must not hide a newer save. */
+        if (!found || found.savedAt === this.savedAt) {
+          this._holding = false;
+          this._setState(this.adapter ? 'idle' : 'off');
+          this.schedule();
+          return 'kept';
+        }
+
+        const changed = !this._baseline || this._fingerprint() !== this._baseline;
+        if (changed || !this.host) {
+          this._setState('conflict');
+          if (!this.host) return 'waiting';
+          const songs = MW.app.songList || [MW.app.song];
+          const choice = await this.host.choose({
+            mineName: songs[0].name || 'untitled',
+            newerName: found.snapshot.songList[0].name || 'untitled',
+            newerSavedAt: found.savedAt
+          });
+          if (choice === 'mine') {
+            this._holding = false;
+            this._setState('idle');
+            this.schedule();
+            return 'mine';
+          }
+        }
+
+        this.host.apply(found.snapshot);
+        this.savedAt = found.savedAt;
+        this._baseline = this._fingerprint();
+        this._dirty = false;
+        this._written = this._rev;
+        this._holding = false;
+        this._setState('saved');
+        return 'loaded';
+      } catch (err) {
+        /* Never write over an autosave that could not be read. */
+        this._setState('error');
+        setTimeout(() => this.takeOver(), RETRY_DELAY);
+        return 'retry';
       }
     },
 
@@ -395,7 +514,7 @@
     },
 
     schedule() {
-      if (!this.adapter || this._restoring || this.paused || this._quota || !this.leader) return;
+      if (!this.adapter || this._restoring || this.paused || this._holding || this._quota || !this.leader) return;
       this._dirty = true;
       this._rev++;
       clearTimeout(this._timer);
@@ -403,7 +522,7 @@
     },
 
     async saveNow(reason) {
-      if (!this.adapter || !this.leader) return false;
+      if (!this.adapter || !this.leader || this._holding) return false;
       clearTimeout(this._timer);
       if (!this._dirty && this._written === this._rev) return false;
 
