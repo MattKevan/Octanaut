@@ -1883,6 +1883,19 @@
     if (MW.grid) MW.grid.lastPlayLine = -1;
   }
 
+  /* Load a snapshot into a running editor, as when this tab takes over from
+     one that saved a newer song. */
+  function adoptSnapshot(snap) {
+    app.selection = null;
+    applyRestored(snap);
+    MW.player.setSong(app.song);
+    if (document.body) document.body.classList.toggle('dep2', !!app.dep2);
+    MW.audio.setFilter(!!app.song.flags.filteron);
+    if (MW.emptyHint) MW.emptyHint.close();
+    refreshAll();
+  }
+  MW.adoptSnapshot = adoptSnapshot;
+
   function openBuffer(buffer, name, source) {
     let song;
     try {
@@ -2408,12 +2421,15 @@
     else if (state === 'quota') el.textContent = 'DISK FULL';
     else if (state === 'error') el.textContent = 'SAVE ERR';
     else if (state === 'locked') el.textContent = 'OTHER TAB';
+    else if (state === 'conflict') el.textContent = 'PAUSED';
     else if (state === 'off') el.textContent = 'AUTOSAVE OFF';
     else el.textContent = '';
     el.title = state === 'quota'
       ? 'Browser storage is full — export the song to the Mac'
       : state === 'locked'
         ? 'Another tab is editing; this tab takes over if that one closes'
+        : state === 'conflict'
+          ? 'Autosave is paused until you choose which song to keep'
         : state === 'off'
           ? 'This browser will not keep the song between reloads'
           : 'The working song is saved in this browser';
@@ -3304,6 +3320,55 @@
     }
   };
 
+  /* ----------------------------------------------------- two changed songs */
+
+  /* Ask which song to keep when this tab and a closed one both changed theirs.
+     Either answer discards a song, so nothing but the two buttons closes it. */
+  function chooseSong({ mineName, newerName, newerSavedAt }) {
+    if (MW.emptyHint) MW.emptyHint.close();
+    const mine = 'This tab: ' + mineName;
+    const newer = 'Autosaved ' + saveClock(newerSavedAt) + ': ' + newerName;
+    const button = 'flex h-[26px] items-center justify-center border border-ink bg-paper px-3 text-[14px] leading-none whitespace-nowrap text-ink active:bg-ink active:text-paper';
+    const el = document.createElement('div');
+    el.className = 'requester choose-song';
+    el.innerHTML = `
+      <div class="req-frame w-[min(460px,92vw)]" role="alertdialog" aria-modal="true" aria-labelledby="choose-title" aria-describedby="choose-note choose-mine-name choose-newer-name">
+        <div class="req-title" id="choose-title">Which song do you want to keep?</div>
+        <p class="mb-2 text-[12px] leading-[18px]" id="choose-note">Songs were changed in this tab and in another tab. The one you don't keep can't be recovered.</p>
+        <div class="req-path" id="choose-mine-name" title="${escapeHtml(mine)}">${escapeHtml(mine)}</div>
+        <div class="req-path" id="choose-newer-name" title="${escapeHtml(newer)}">${escapeHtml(newer)}</div>
+        <div class="req-buttons">
+          <button class="${button}" id="choose-mine">Keep this tab's song</button>
+          <span class="spacer"></span>
+          <button class="${button}" id="choose-newer">Load the newer autosave</button>
+        </div>
+      </div>`;
+    document.body.appendChild(el);
+
+    const buttons = [el.querySelector('#choose-mine'), el.querySelector('#choose-newer')];
+    return new Promise(resolve => {
+      const keys = e => {
+        e.stopPropagation();
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          buttons[document.activeElement === buttons[0] ? 1 : 0].focus();
+        } else if (!buttons.includes(document.activeElement)) {
+          e.preventDefault();
+        }
+      };
+      const done = choice => {
+        document.removeEventListener('keydown', keys, true);
+        el.remove();
+        resolve(choice);
+      };
+      document.addEventListener('keydown', keys, true);
+      buttons[0].onclick = () => done('mine');
+      buttons[1].onclick = () => done('newer');
+      buttons[0].focus();
+    });
+  }
+  MW.chooseSong = chooseSong;
+
   /* ------------------------------------------------------------ midi */
 
   const MIDI_MAP_FUNCTIONS = [
@@ -3830,6 +3895,13 @@
     prefs.load();
 
     MW.storage.paused = true;
+    MW.storage.host = {
+      choose: chooseSong,
+      apply(snap) {
+        adoptSnapshot(snap);
+        MW.toast('Loaded the newer autosave: ' + (snap.songList[0].name || 'untitled'));
+      }
+    };
     MW.storage.init();
     MW.disk.init();
     MW.modland.init();
@@ -4116,7 +4188,7 @@
 
     refreshAll();
     booting = false;
-    MW.storage.paused = false;
+    MW.storage.ready();
     renderSaveState({ state: MW.storage.state, savedAt: MW.storage.savedAt });
     if (restored) {
       MW.toast('Restored ' + (app.song.name || 'last session') + ' — autosaved ' + saveClock(MW.storage.savedAt));

@@ -326,3 +326,16 @@ test('a single sample inside an archive goes to the sample importer', () => {
   assert.equal(got && got.name, 'kick.wav');
   assert.ok(got && got.size > 44);
 });
+
+test('adopting a newer autosave replaces the song everywhere', () => {
+  const mw = runtime(['sample-import', 'store', 'storage', 'engine', 'synth', 'writer', 'app']);
+  const newer = mw.createSong(); newer.name = 'newer';
+  const snap = mw.storageRevive(mw.storageSnapshot({ song: newer, songList: [newer], cursor: { block: 0, line: 3 } }));
+  mw.app.selection = { l0: 1, l1: 9, t0: 0, t1: 2 };
+  mw.adoptSnapshot(snap);
+  assert.equal(mw.app.song.name, 'newer');
+  assert.equal(mw.app.songList[0], mw.app.song);
+  assert.equal(mw.player.song, mw.app.song);
+  assert.equal(mw.app.cursor.line, 3);
+  assert.equal(mw.app.selection, null);
+});
