@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const runtime = require('./helpers/runtime');
 
 global.document = { getElementById: () => null, querySelectorAll: () => [], addEventListener: () => {} };
 require('../web/js/core.js');
@@ -166,4 +169,18 @@ test('a fresh song reads as empty and any content ends that', () => {
   const sequenced = MW.createSong();
   sequenced.playseq.push(0);
   assert.equal(MW.songIsEmpty(sequenced), false);
+});
+
+test('escapeHtml is safe inside a quoted attribute', () => {
+  const mw = runtime();
+  assert.equal(mw.escapeHtml(`" onfocus="x' <b>&`), '&quot; onfocus=&quot;x&#39; &lt;b&gt;&amp;');
+  assert.equal(mw.escapeHtml(null), '');
+  assert.equal(mw.escapeHtml(0), '0');
+});
+
+test('there is only one escapeHtml implementation', () => {
+  for (const file of ['app', 'ui-displays']) {
+    const source = fs.readFileSync(path.join(__dirname, '../web/js', file + '.js'), 'utf8');
+    assert.doesNotMatch(source, /function escapeHtml/);
+  }
 });

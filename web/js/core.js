@@ -5,6 +5,19 @@
 
   const MW = global.MW = global.MW || {};
 
+  /* ---------- text ---------- */
+
+  /* Safe in element text and in quoted attributes. Names come from files and
+     archives, so they can hold anything. */
+  MW.escapeHtml = function (value) {
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
   /* ---------- names ---------- */
 
   const NOTE_NAMES = ['C-', 'C#', 'D-', 'D#', 'E-', 'F-', 'F#', 'G-', 'G#', 'A-', 'A#', 'B-'];

@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
   const MW = global.MW;
+  const escapeHtml = MW.escapeHtml;
   const library = { directory: -1, entries: [], selected: -1 };
 
   /* Write one instrument into a File System Access directory as 8SVX.
@@ -686,7 +687,7 @@
             ${btn('CUT', 'samp-cut')}${btn('COPY', 'samp-copy')}${btn('PASTE', 'samp-paste')}${btn('NOISE', 'samp-noise')}<label class="sample-effect-number">${field('noise-level', app.sampleNoiseLevel ?? 20, 'Noise level')}</label>${btn('ECHO', 'samp-echo')}<label class="sample-effect-number">RATE: ${field('echo-rate', app.sampleEchoRate ?? 400, 'Echo delay in bytes')}</label><label class="sample-effect-number">DECR: ${field('echo-decr', app.sampleEchoDecr ?? 0, 'Echo decay percent per repeat')}</label><label class="sample-effect-number">N: ${field('echo-count', app.sampleEchoCount ?? 2, 'Number of echoes')}</label>${btn('SAVE IFF', 'samp-save')}${btn('SAVE WAV', 'ins-wav')}<button type="button" class="sample-btn ${app.sampleDPixels ? 'active' : ''}" data-act="samp-dpixels">D.PIXELS</button>
           </div>
           <details class="sample-extras"><summary>MORE CONTROLS</summary><div class="sample-extra-row">
-            <label>INPUT <select id="samp-src"><option value="mic">Microphone</option><option value="system">System audio (share screen)</option><option value="app">This app's output</option>${(MW.sampler.devices || []).map((device, i) => `<option value="${device.deviceId}">${escapeHtml(device.label || 'input ' + (i + 1))}</option>`).join('')}</select></label>
+            <label>INPUT <select id="samp-src"><option value="mic">Microphone</option><option value="system">System audio (share screen)</option><option value="app">This app's output</option>${(MW.sampler.devices || []).map((device, i) => `<option value="${escapeHtml(device.deviceId)}">${escapeHtml(device.label || 'input ' + (i + 1))}</option>`).join('')}</select></label>
             ${btn('FIND', 'samp-devices')}${btn('STOP', 'samp-stop')}${btn('NORMALISE', 'samp-norm')}${btn('FADE IN', 'samp-fadein')}${btn('FADE OUT', 'samp-fadeout')}${btn('CROP', 'samp-crop')}
             <label>LOOP START ${field('loop-start', inst.loop || 0, 'Loop start')}</label><label>LENGTH ${field('loop-len', inst.looplen || 0, 'Loop length')}</label>
           </div></details>
@@ -1634,10 +1635,5 @@
     }
     return a;
   }
-
-  function escapeHtml(s) {
-    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
-  MW.escapeHtml = escapeHtml;
 
 })(typeof globalThis !== 'undefined' ? globalThis : this);

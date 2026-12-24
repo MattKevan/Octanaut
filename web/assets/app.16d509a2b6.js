@@ -2,6 +2,7 @@
 (function (global) {
   'use strict';
   const MW = global.MW;
+  const escapeHtml = MW.escapeHtml;
 
   const app = MW.app = {
     song: null,
@@ -3237,10 +3238,6 @@
       }
     }
   };
-
-  function escapeHtml(str) {
-    return String(str == null ? '' : str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  }
 
   /* ------------------------------------------------------- empty-editor hint
    *
