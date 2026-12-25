@@ -72,6 +72,13 @@
     return out;
   }
 
+  /* A sample or hybrid may be stored with volume 0 on purpose. An empty slot
+     holding 0 is only unused, and synths holding 0 are played by songs that
+     expect to hear them, so both load at full volume. */
+  function storedVolume(value, hasPcm) {
+    return value || hasPcm ? MW.clamp(value, 0, 64) : 64;
+  }
+
   /* ------------------------------------------------------------- MMD read */
 
   function readSynth(dv, base, type) {
@@ -275,7 +282,7 @@
           replen: u16(dv, o + 2),
           midich: u8(dv, o + 4),
           midipreset: u8(dv, o + 5),
-          svol: u8(dv, o + 6) || 64,
+          svol: u8(dv, o + 6),
           strans: i8(dv, o + 7)
         });
       }
@@ -315,11 +322,6 @@
       } else {
         inst.synth = readSynth(dv, at, type);
         inst.data = inst.synth.hybridData || null;
-        if (inst.synth.voltbl) {
-          const tbl = inst.synth.voltbl;
-          // volume table byte 0 is the initial volume
-          if (tbl.length && tbl[0] < 0x80) inst.volume = Math.min(64, tbl[0]);
-        }
       }
       instruments[i] = inst;
     }
@@ -371,7 +373,7 @@
         const is = s.instrumentSong[i];
         const inst = instruments[i];
         if (!inst) continue;
-        inst.volume = inst.type === 'sample' ? (is.svol || 64) : inst.volume;
+        inst.volume = storedVolume(is.svol, !!(inst.data && inst.data.length));
         inst.transpose = is.strans;
         inst.midiChannel = is.midich;
         inst.midiPreset = is.midipreset;
@@ -634,7 +636,7 @@
       if (type >= 0) {
         const inst = MW.createInstrument('sample');
         inst.name = (temp[i] && temp[i].name) || '';
-        inst.volume = (temp[i] && temp[i].volume) || 64;
+        inst.volume = storedVolume(temp[i] ? temp[i].volume : 64, length > 0);
         inst.transpose = (temp[i] && temp[i].transpose) || 0;
         inst.data = pcm8(dv, pos, Math.min(length, dv.byteLength - pos));
         pos += length;
@@ -647,7 +649,7 @@
         const synth = readSynth(dv, pos - 6, type);
         const inst = MW.createInstrument(type === -2 ? 'hybrid' : 'synth');
         inst.name = (temp[i] && temp[i].name) || '';
-        inst.volume = (temp[i] && temp[i].volume) || 64;
+        inst.volume = storedVolume(temp[i] ? temp[i].volume : 64, !!synth.hybridData);
         inst.transpose = (temp[i] && temp[i].transpose) || 0;
         inst.synth = synth;
         inst.data = synth.hybridData || null;
@@ -745,7 +747,7 @@
     for (let i = 0; i < 31; i++) {
       const inst = MW.createInstrument('sample');
       inst.name = names[i];
-      inst.volume = vols[i] || 64;
+      inst.volume = storedVolume(vols[i], false);
       inst.loop = loops[i];
       inst.looplen = loopLens[i];
       s.instruments[i] = inst;
@@ -871,7 +873,7 @@
       const info = smpInfo[i];
       const inst = MW.createInstrument('sample');
       inst.name = info.name;
-      inst.volume = Math.min(64, info.vol);
+      inst.volume = storedVolume(info.vol, info.len > 0);
       inst.transpose = 0;
       inst.data = info.len ? pcm8(dv, pos, Math.min(info.len, dv.byteLength - pos)) : null;
       pos += info.len;
@@ -916,7 +918,7 @@
     inst.synth = { voltbl, wftbl, volspeed, wfspeed, waveforms };
     inst.loop = rep;
     inst.looplen = replen;
-    inst.volume = voltbl.length && voltbl[0] < 0x80 ? Math.min(64, voltbl[0]) : 64;
+    inst.volume = 64;   // the file stores none; the volume table is applied when rendering
     inst.name = '';
     return inst;
   }

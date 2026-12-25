@@ -713,7 +713,7 @@
       ch.rate = this.rateFor(ch);
 
       src.playbackRate.setValueAtTime(ch.rate, time);
-      const v = this.gainFor(ch, inst);
+      const v = this.gainFor(ch);
       gain.gain.setValueAtTime(0, time);
       gain.gain.linearRampToValueAtTime(v, time + 0.002);
 
@@ -736,14 +736,15 @@
       return (428 / Math.max(1, ch.period)) * (ft ? Math.pow(2, ft / 96) : 1);
     },
 
-    gainFor(ch, inst) {
+    /* ch.volume already starts from the instrument's volume, so the
+       instrument is not multiplied in again here */
+    gainFor(ch) {
       const trackVol = (this.song.trkvol[ch.idx] || 64) / 64;
       const master = (this.song.mastervol || 64) / 64;
-      const instVol = (inst ? inst.volume : 64) / 64;
       const hw = this.authentic && this.song.channels > 4 ? this.hwVol[ch.idx % 4] / 64 : 1;
       const halve = this.authentic && this.song.channels > 4 ? 0.5 : 1;
       const mute = ch.muted ? 0 : 1;
-      const v = (Math.max(0, Math.min(64, ch.volume + (ch.volOffset || 0))) / 64) * instVol * trackVol * master * hw * halve * mute;
+      const v = (Math.max(0, Math.min(64, ch.volume + (ch.volOffset || 0))) / 64) * trackVol * master * hw * halve * mute;
       return Math.min(1, Math.max(0, v)) * 0.26;
     },
 
@@ -792,6 +793,7 @@
           if (ch.over && ch.dat < 0x80) break;
           if (ch.dat >= 0x80 && inst) {
             inst.volume = MW.clamp(ch.dat - 0x80, 0, 64);
+            if (!ch.over) ch.volume = inst.volume;
           } else {
             ch.volume = MW.clamp(this.decodeVolume(ch.dat), 0, 64);
             if (this.authentic && this.song.channels > 4) this.hwVol[ch.idx % 4] = ch.volume;
@@ -1032,7 +1034,7 @@
 
       ch.rate = rate;
       ch.src.playbackRate.setValueAtTime(rate, time);
-      ch.gain.gain.setValueAtTime(this.gainFor(ch, ch.inst), time);
+      ch.gain.gain.setValueAtTime(this.gainFor(ch), time);
     }
   };
 
@@ -1144,7 +1146,7 @@
     if (player.song !== song) player.setSong(song);
     const ch = player.channels[15];
     ch.inst = inst;
-    ch.volume = inst.volume || 64;
+    ch.volume = inst.volume ?? 64;
     ch.cmd = 0;
     ch.dat = 0;
     player.trigger(ch, note, ctx.currentTime + 0.01, null);

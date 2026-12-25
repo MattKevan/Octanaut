@@ -52,30 +52,36 @@ test('gain combines track, master and instrument volume', () => {
   player.song = song();
   player.authentic = false;
   const ch = { idx: 0, volume: 64, muted: false };
-  assert.equal(player.gainFor(ch, { volume: 64 }), 0.26);
-  assert.equal(player.gainFor({ idx: 0, volume: 32, muted: false }, { volume: 64 }), 0.13);
-  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: true }, { volume: 64 }), 0);
+  assert.equal(player.gainFor(ch), 0.26);
+  assert.equal(player.gainFor({ idx: 0, volume: 32, muted: false }), 0.13);
+  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: true }), 0);
 });
 
 test('gain follows track and master volume', () => {
   player.song = song({ trkvol: [32, 64, 64, 64], mastervol: 32 });
   player.authentic = false;
-  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: false }, { volume: 64 }), 0.065);
+  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: false }), 0.065);
 });
 
 test('authentic eight-channel mode halves split channels', () => {
   player.song = song({ channels: 8 });
   player.authentic = true;
   player.hwVol = [64, 64, 64, 64];
-  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: false }, { volume: 64 }), 0.13);
+  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: false }), 0.13);
   player.authentic = false;
-  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: false }, { volume: 64 }), 0.26);
+  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: false }), 0.26);
 });
 
 test('gain never exceeds the base gain', () => {
   player.song = song();
   player.authentic = false;
-  assert.equal(player.gainFor({ idx: 0, volume: 128, muted: false }, { volume: 128 }), 0.26);
+  assert.equal(player.gainFor({ idx: 0, volume: 128, muted: false }), 0.26);
+});
+
+test('instrument volume is applied once', () => {
+  player.song = song();
+  player.authentic = false;
+  assert.equal(player.gainFor({ idx: 0, volume: 32, inst: { volume: 32 } }, { volume: 32 }), 0.13);
 });
 
 test('playback rate follows the period and finetune', () => {
@@ -299,4 +305,13 @@ test('an over track can still have its instrument volume set', () => {
   player.startEffect(ch, 0, null);
   assert.equal(ch.inst.volume, 16, '0x90 sets the instrument to 16');
   assert.equal(ch.volume, 0, 'the track stays silent');
+});
+
+test('0C80 and up sets the instrument and the track that carries it', () => {
+  player.song = song();
+  const { ch } = tickChannel({ volume: 64, inst: { volume: 64 } });
+  ch.cmd = 0x0c; ch.dat = 0x90;
+  player.startEffect(ch, 0, null);
+  assert.equal(ch.inst.volume, 16);
+  assert.equal(ch.volume, 16);
 });

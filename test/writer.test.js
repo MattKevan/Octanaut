@@ -146,3 +146,37 @@ for (const version of [0, 1]) {
     near(out[1].data, ramp(40));
   });
 }
+
+for (const version of [0, 1]) {
+  for (const type of ['synth', 'hybrid']) {
+    test(`MMD${version} keeps a ${type}'s own volume, not its volume table's`, () => {
+      const mw = runtime(['loaders', 'writer']); const s = mw.createSong();
+      const i = s.instruments[0] = mw.createInstrument(type);
+      i.volume = 40;
+      i.synth = mw.createSynth();
+      i.synth.voltbl = [0x20, 0xff];
+      i.synth.waveforms = [ramp(32)];
+      const out = mw.loadModule(mw['writeMMD' + version](s)).instruments[0];
+      assert.equal(out.type, type);
+      assert.equal(out.volume, 40);
+    });
+  }
+
+  test(`MMD${version} keeps a sample's default volume of 0`, () => {
+    const mw = runtime(['loaders', 'writer']); const s = mw.createSong();
+    const i = s.instruments[0] = mw.createInstrument('sample');
+    i.data = ramp(40);
+    i.volume = 0;
+    assert.equal(mw.loadModule(mw['writeMMD' + version](s)).instruments[0].volume, 0);
+  });
+}
+
+/* "Fairlight cracktro music remixed" opens on a lone synth stored with
+   volume 0, so OctaMED cannot have played those silently */
+test('a synth stored with volume 0 loads at 64', () => {
+  const mw = runtime(['loaders', 'writer']); const s = mw.createSong();
+  const i = s.instruments[0] = mw.createInstrument('synth');
+  i.volume = 0;
+  i.synth = mw.createSynth();
+  assert.equal(mw.loadModule(mw.writeMMD1(s)).instruments[0].volume, 64);
+});

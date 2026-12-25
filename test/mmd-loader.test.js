@@ -121,3 +121,24 @@ for (const [byte, ins] of [[0x80, 17], [0x40, 33]]) {
     assert.equal(dv.getUint8(block + 2), byte | 13);
   });
 }
+
+test('MOD volume 0 is kept for a sample and ignored for an empty slot', () => {
+  const b = Buffer.alloc(1084 + 1024 + 8);
+  b.writeUInt16BE(4, 20 + 22);          // slot 1: four words of PCM, volume 0
+  b[20 + 60 + 25] = 40;                 // slot 3: no PCM, volume 40
+  b[950] = 1;
+  b.write('M.K.', 1080);
+  const mw = runtime(['loaders']);
+  const [sample, empty, named] = mw.loadModule(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)).instruments;
+  assert.equal(sample.volume, 0);
+  assert.equal(empty.volume, 64);
+  assert.equal(named.volume, 40);
+});
+
+test('MSH synths load at full volume whatever their volume table starts with', () => {
+  const b = Buffer.alloc(26);
+  b.write('MSH'); b.writeInt16BE(-1, 4); b.writeUInt16BE(2, 14);
+  b[22] = 0x20; b[23] = 0xff;
+  const mw = runtime(['loaders']);
+  assert.equal(mw.formats.loadMSH(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)).volume, 64);
+});
