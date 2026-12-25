@@ -739,8 +739,8 @@
     /* ch.volume already starts from the instrument's volume, so the
        instrument is not multiplied in again here */
     gainFor(ch) {
-      const trackVol = (this.song.trkvol[ch.idx] || 64) / 64;
-      const master = (this.song.mastervol || 64) / 64;
+      const trackVol = MW.relativeVolume(this.song.trkvol[ch.idx]) / 64;
+      const master = MW.relativeVolume(this.song.mastervol) / 64;
       const hw = this.authentic && this.song.channels > 4 ? this.hwVol[ch.idx % 4] / 64 : 1;
       const halve = this.authentic && this.song.channels > 4 ? 0.5 : 1;
       const mute = ch.muted ? 0 : 1;

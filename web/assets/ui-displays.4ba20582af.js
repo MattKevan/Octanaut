@@ -321,8 +321,8 @@
   MW.notationTextHeader = function (song) {
     const instruments = (song.instruments || []).map((ins, i) => ins ? `${MW.insName(i + 1)} ${ins.name || ''}` : '').filter(Boolean);
     return [song.name || 'untitled', `SEQUENCE: ${(song.playseq || []).join(' ')}`,
-      `TEMPO: ${song.deftempo} / ${song.tempo2}`, `MASTER VOLUME: ${song.mastervol}`,
-      `TRACK VOLUMES: ${(song.trkvol || []).join(' ')}`, 'INSTRUMENTS:', ...instruments].join('\n');
+      `TEMPO: ${song.deftempo} / ${song.tempo2}`, `MASTER VOLUME: ${MW.relativeVolume(song.mastervol)}`,
+      `TRACK VOLUMES: ${(song.trkvol || []).map(MW.relativeVolume).join(' ')}`, 'INSTRUMENTS:', ...instruments].join('\n');
   };
 
   MW.notationDuration = function (block, track, line) {

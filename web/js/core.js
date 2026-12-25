@@ -85,6 +85,17 @@
     const v = MW.clamp(volume, 0, 64);
     return hex ? v : Math.floor(v / 10) * 16 + (v % 10);
   };
+  /* Track and master volumes run from 1 to 64; muting is how a track goes
+     silent. A stored 0 means it was never set, so it plays at 64. */
+  MW.relativeVolume = function (stored) {
+    return stored || 64;
+  };
+  /* track null sets the master volume */
+  MW.setRelativeVolume = function (song, track, value) {
+    const v = MW.clamp(value, 1, 64);
+    if (track == null) song.mastervol = v;
+    else song.trkvol[track] = v;
+  };
   /* Switch the song to a volume base, rewriting every 0C so it still
      sounds the same. 0x80 and up set the instrument's volume, not the
      track's, so they stay. Calling it with the base already in use does

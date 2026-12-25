@@ -8,13 +8,15 @@ export function VolPanel() {
   const song = app.song;
   const trk = app.volTrack || 0;
   const setTrack = (t: number) => { app.volTrack = t; MW.panels.refresh(); };
-  const setVol = (t: number, v: number) => { song.trkvol[t] = MW.clamp(v, 0, 64); MW.panels.refresh(); };
-  const setMaster = (v: number) => { song.mastervol = MW.clamp(v, 0, 64); MW.panels.refresh(); };
+  const setVol = (t: number, v: number) => { MW.setRelativeVolume(song, t, v); MW.panels.refresh(); };
+  const setMaster = (v: number) => { MW.setRelativeVolume(song, null, v); MW.panels.refresh(); };
+  const trackVol = (t: number) => MW.relativeVolume(song.trkvol[t]);
+  const master = MW.relativeVolume(song.mastervol);
   const cells: any[] = [];
   for (let t = 0; t < 16; t++) {
     cells.push(
       <B key={t} onClick={() => setTrack(t)} on={trk === t} cls="flex-1 px-0">
-        {t.toString(16).toUpperCase()}:{String(song.trkvol[t] ?? 64).padStart(2, '0')}
+        {t.toString(16).toUpperCase()}:{String(trackVol(t)).padStart(2, '0')}
       </B>
     );
   }
@@ -27,17 +29,17 @@ export function VolPanel() {
           <R>{cells.slice(8)}</R>
           <R>
             <L cls="w-[36px]">{trk.toString(16).toUpperCase()}:</L>
-            <span class="flex h-[20px] w-[34px] items-center justify-center border border-ink bg-paper text-[11px]">{song.trkvol[trk] ?? 64}</span>
-            <B onClick={() => setVol(trk, (song.trkvol[trk] ?? 64) - 10)} cls="w-[24px]">«</B>
-            <B onClick={() => setVol(trk, (song.trkvol[trk] ?? 64) - 1)} cls="w-[22px]">‹</B>
-            <B onClick={() => setVol(trk, (song.trkvol[trk] ?? 64) + 1)} cls="w-[22px]">›</B>
-            <B onClick={() => setVol(trk, (song.trkvol[trk] ?? 64) + 10)} cls="w-[24px]">»</B>
+            <span class="flex h-[20px] w-[34px] items-center justify-center border border-ink bg-paper text-[11px]">{trackVol(trk)}</span>
+            <B onClick={() => setVol(trk, trackVol(trk) - 10)} cls="w-[24px]">«</B>
+            <B onClick={() => setVol(trk, trackVol(trk) - 1)} cls="w-[22px]">‹</B>
+            <B onClick={() => setVol(trk, trackVol(trk) + 1)} cls="w-[22px]">›</B>
+            <B onClick={() => setVol(trk, trackVol(trk) + 10)} cls="w-[24px]">»</B>
             <L cls="w-[44px]">MASTER</L>
-            <span class="flex h-[20px] w-[34px] items-center justify-center border border-ink bg-paper text-[11px]">{song.mastervol}</span>
-            <B onClick={() => setMaster(song.mastervol - 10)} cls="w-[24px]">«</B>
-            <B onClick={() => setMaster(song.mastervol - 1)} cls="w-[22px]">‹</B>
-            <B onClick={() => setMaster(song.mastervol + 1)} cls="w-[22px]">›</B>
-            <B onClick={() => setMaster(song.mastervol + 10)} cls="w-[24px]">»</B>
+            <span class="flex h-[20px] w-[34px] items-center justify-center border border-ink bg-paper text-[11px]">{master}</span>
+            <B onClick={() => setMaster(master - 10)} cls="w-[24px]">«</B>
+            <B onClick={() => setMaster(master - 1)} cls="w-[22px]">‹</B>
+            <B onClick={() => setMaster(master + 1)} cls="w-[22px]">›</B>
+            <B onClick={() => setMaster(master + 10)} cls="w-[24px]">»</B>
           </R>
         </div>
         <div class="w-[210px] shrink-0 border border-ink p-2 text-center text-[10px] leading-tight">

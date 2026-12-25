@@ -184,3 +184,19 @@ test('there is only one escapeHtml implementation', () => {
     assert.doesNotMatch(source, /function escapeHtml/);
   }
 });
+
+test('relative volumes stay between 1 and 64', () => {
+  const s = MW.createSong();
+  MW.setRelativeVolume(s, 2, -6);
+  MW.setRelativeVolume(s, null, 0);
+  assert.equal(s.trkvol[2], 1);
+  assert.equal(s.mastervol, 1);
+  MW.setRelativeVolume(s, 2, 70);
+  assert.equal(s.trkvol[2], 64);
+});
+
+test('a stored relative volume of 0 means 64', () => {
+  assert.equal(MW.relativeVolume(0), 64);
+  assert.equal(MW.relativeVolume(undefined), 64);
+  assert.equal(MW.relativeVolume(1), 1);
+});
