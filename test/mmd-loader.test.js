@@ -142,3 +142,15 @@ test('MSH synths load at full volume whatever their volume table starts with', (
   const mw = runtime(['loaders']);
   assert.equal(mw.formats.loadMSH(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)).volume, 64);
 });
+
+test('a MED4 song file slot stored with volume 0 loads at 64', () => {
+  const load = volume => {
+    // one instrument, volume its only stored field, then a song with no patterns
+    const b = Buffer.concat([Buffer.from('MED'), Buffer.from([4, 0x80, 0x80, 0x4f, 0, volume]), Buffer.alloc(128)]);
+    b[12] = 1;                          // sequence length
+    return runtime(['loaders']).loadModule(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
+  };
+  assert.equal(load(0).format, 'MED4 (song)');
+  assert.equal(load(0).instruments[0].volume, 64);
+  assert.equal(load(40).instruments[0].volume, 40);
+});

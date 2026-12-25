@@ -348,6 +348,11 @@
         this.tempo = this.song.deftempo || 33;
         this.tempo2 = this.song.tempo2 || 6;
         this.channels.forEach(c => { c.volume = 64; c.noteOn = false; this.silence(c, ctx.currentTime); });
+      } else {
+        /* Continue reads the interrupted line again: stopping cleared any
+           jump or break it was holding for the end of the line */
+        this.tick = 0;
+        this.delayLine = false;
       }
       if (ctx.state !== 'running') {
         ctx.resume().catch(() => {});
@@ -658,6 +663,9 @@
         ch.volume = inst.volume == null ? 64 : inst.volume;
       }
 
+      /* a volume on the note's own line shapes its attack too */
+      if (cell && cell.cmd === 0x0c) this.volumeCommand(ch, cell.dat);
+
       /* the footer's E1 graph watches note triggers */
       ch.triggers = (ch.triggers || 0) + 1;
       this.triggers = this.triggers || {};
@@ -797,6 +805,20 @@
 
     /* ---------------------------------------------------------- effects */
 
+    /* 0C: a run-out track ignores the track volume, but its instrument
+       volume can still be set */
+    volumeCommand(ch, dat) {
+      const inst = ch.inst;
+      if (ch.over && dat < 0x80) return;
+      if (dat >= 0x80 && inst) {
+        inst.volume = MW.clamp(dat - 0x80, 0, 64);
+        if (!ch.over) ch.volume = inst.volume;
+      } else {
+        ch.volume = MW.clamp(this.decodeVolume(dat), 0, 64);
+        if (this.authentic && this.song.channels > 4) this.hwVol[ch.idx % 4] = ch.volume;
+      }
+    },
+
     startEffect(ch, time, cell) {
       const inst = ch.inst;
       switch (ch.cmd) {
@@ -814,16 +836,7 @@
           this.pendingSeq = ch.dat;
           break;
         case 0x0c:
-          /* a run-out track ignores the track volume, but its instrument
-             volume can still be set */
-          if (ch.over && ch.dat < 0x80) break;
-          if (ch.dat >= 0x80 && inst) {
-            inst.volume = MW.clamp(ch.dat - 0x80, 0, 64);
-            if (!ch.over) ch.volume = inst.volume;
-          } else {
-            ch.volume = MW.clamp(this.decodeVolume(ch.dat), 0, 64);
-            if (this.authentic && this.song.channels > 4) this.hwVol[ch.idx % 4] = ch.volume;
-          }
+          this.volumeCommand(ch, ch.dat);
           break;
         case 0x0e:
           if (inst && (inst.type === 'synth' || inst.type === 'hybrid') && ch.note) {

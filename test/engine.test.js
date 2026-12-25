@@ -336,3 +336,31 @@ test('the muted count covers only tracks the sequence plays', () => {
     assert.equal(player.mutedCount(s), 1);
   } finally { global.MW.app = app; }
 });
+
+for (const [name, cell, expected] of [
+  ['0C10', { note: 25, ins: 1, cmd: 0x0c, dat: 0x10 }, 0.065],
+  ['0C90', { note: 25, ins: 1, cmd: 0x0c, dat: 0x90 }, 0.065],
+  ['no command', { note: 25, ins: 1, cmd: 0, dat: 0 }, 0.26]
+]) {
+  test(`a note with ${name} starts at its own volume`, () => {
+    const ramps = [];
+    const node = () => ({ connect() {}, start() {}, stop() {}, playbackRate: { setValueAtTime() {} },
+      gain: { value: 0, setValueAtTime() {}, linearRampToValueAtTime: v => ramps.push(v) } });
+    const audio = global.MW.audio;
+    const old = { ctx: audio.ctx, channelBus: audio.channelBus, bufferFor: player.bufferFor };
+    Object.assign(audio, { ctx: { createBufferSource: node, createGain: node }, channelBus: () => null });
+    player.bufferFor = () => ({ duration: 1 });
+    try {
+      const inst = { volume: 64, type: 'sample' };
+      player.song = song({ instruments: [inst] });
+      player.authentic = false;
+      player.channels = [player.newChannel(0)];
+      player.line = 0;
+      player.readLine({ tracks: 1, lines: 1, rows: [[cell]] }, 0, false);
+      assert.deepEqual(ramps, [expected]);
+    } finally {
+      Object.assign(audio, { ctx: old.ctx, channelBus: old.channelBus });
+      player.bufferFor = old.bufferFor;
+    }
+  });
+}

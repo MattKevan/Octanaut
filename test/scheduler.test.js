@@ -134,3 +134,21 @@ test('an export plays a repeated block every time the sequence asks for it', () 
   for (let n = 0; n < 20 && !mw.player.offlineDone; n++) mw.player.step(n * 0.02);
   assert.equal(rows, 4);
 });
+
+test('Continue after stopping on a break line still follows the break', () => {
+  const mw = runtime(['engine']); const s = mw.createSong();
+  s.blocks = [mw.createBlock(1, 4), mw.createBlock(1, 4)]; s.playseq = [0, 1]; s.tempo2 = 6;
+  Object.assign(s.blocks[0].rows[1][0], { cmd: 0x0f, dat: 0 });
+  Object.assign(mw.audio, { init: () => ({ currentTime: 0, state: 'running' }), unlock() {} });
+  const p = mw.player;
+  p.schedule = () => {};
+  p.setSong(s);
+  p.play(true);
+  for (let n = 0; n < 8; n++) p.step(n * 0.02);   // two ticks into the break line
+  p.stop();
+  const rows = [];
+  p.onRow = row => rows.push(`${row.seq}:${row.line}`);
+  p.play(false);
+  for (let n = 0; n < 7; n++) p.step(n * 0.02);
+  assert.deepEqual(rows, ['0:1', '1:0']);
+});

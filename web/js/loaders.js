@@ -615,7 +615,7 @@
       for (let i = 0; i < numIns; i++) {
         const inst = MW.createInstrument('sample');
         inst.name = temp[i].name;
-        inst.volume = temp[i].volume;
+        inst.volume = storedVolume(temp[i].volume, false);
         inst.transpose = temp[i].transpose;
         inst.missing = true;
         s.instruments[i] = inst;
