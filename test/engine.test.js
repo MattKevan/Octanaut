@@ -51,31 +51,30 @@ test('free-pan songs map pan bytes from -16..16 to -1..1', () => {
 test('gain combines track, master and instrument volume', () => {
   player.song = song();
   player.authentic = false;
-  const ch = { idx: 0, volume: 64, muted: false };
+  const ch = { idx: 0, volume: 64 };
   assert.equal(player.gainFor(ch), 0.26);
-  assert.equal(player.gainFor({ idx: 0, volume: 32, muted: false }), 0.13);
-  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: true }), 0);
+  assert.equal(player.gainFor({ idx: 0, volume: 32 }), 0.13);
 });
 
 test('gain follows track and master volume', () => {
   player.song = song({ trkvol: [32, 64, 64, 64], mastervol: 32 });
   player.authentic = false;
-  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: false }), 0.065);
+  assert.equal(player.gainFor({ idx: 0, volume: 64 }), 0.065);
 });
 
 test('authentic eight-channel mode halves split channels', () => {
   player.song = song({ channels: 8 });
   player.authentic = true;
   player.hwVol = [64, 64, 64, 64];
-  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: false }), 0.13);
+  assert.equal(player.gainFor({ idx: 0, volume: 64 }), 0.13);
   player.authentic = false;
-  assert.equal(player.gainFor({ idx: 0, volume: 64, muted: false }), 0.26);
+  assert.equal(player.gainFor({ idx: 0, volume: 64 }), 0.26);
 });
 
 test('gain never exceeds the base gain', () => {
   player.song = song();
   player.authentic = false;
-  assert.equal(player.gainFor({ idx: 0, volume: 128, muted: false }), 0.26);
+  assert.equal(player.gainFor({ idx: 0, volume: 128 }), 0.26);
 });
 
 test('instrument volume is applied once', () => {
@@ -314,4 +313,26 @@ test('0C80 and up sets the instrument and the track that carries it', () => {
   player.startEffect(ch, 0, null);
   assert.equal(ch.inst.volume, 16);
   assert.equal(ch.volume, 16);
+});
+
+test('a muted track is silent, but auditioning on it is not', () => {
+  player.song = song();
+  player.authentic = false;
+  const app = global.MW.app;
+  global.MW.app = { mutedTracks: [true] };
+  try {
+    assert.equal(player.gainFor({ idx: 0, volume: 64 }), 0);
+    assert.equal(player.gainFor({ idx: 1, volume: 64 }), 0.26);
+    assert.equal(player.gainFor({ idx: 0, volume: 64, preview: true }), 0.26);
+  } finally { global.MW.app = app; }
+});
+
+test('the muted count covers only tracks the sequence plays', () => {
+  const app = global.MW.app;
+  const s = song({ playseq: [0], blocks: [{ tracks: 4 }, { tracks: 16 }] });
+  global.MW.app = { mutedTracks: Array.from({ length: 16 }, (_, i) => i === 1 || i === 9) };
+  try {
+    assert.equal(player.trackCount(s), 4);
+    assert.equal(player.mutedCount(s), 1);
+  } finally { global.MW.app = app; }
 });

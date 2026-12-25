@@ -339,3 +339,25 @@ test('adopting a newer autosave replaces the song everywhere', () => {
   assert.equal(mw.app.cursor.line, 3);
   assert.equal(mw.app.selection, null);
 });
+
+test('mutes survive the player being given a song again', () => {
+  const mw = setup();
+  mw.app.mutedTracks[1] = true;
+  mw.player.setSong(mw.app.song);
+  assert.equal(mw.player.gainFor(mw.player.channels[1]), 0);
+  assert.equal(mw.player.gainFor(mw.player.channels[0]), 0.26);
+});
+
+test('auditioning an instrument uses its own channel', () => {
+  const mw = setup();
+  const inst = mw.app.song.instruments[0] = mw.createInstrument('sample');
+  inst.volume = 20;
+  mw.app.mutedTracks.fill(true);
+  Object.assign(mw.audio, { init: () => ({ currentTime: 0 }), unlock() {} });
+  let used = null;
+  mw.player.trigger = ch => { used = ch; };
+  mw.voicePreview(25, 1);
+  assert.ok(!mw.player.channels.includes(used));
+  assert.equal(used.volume, 20);
+  assert.ok(mw.player.gainFor(used) > 0);
+});

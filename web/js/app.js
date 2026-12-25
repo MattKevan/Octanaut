@@ -1439,19 +1439,17 @@
           Numpad0: 12, NumpadDecimal: 13, NumpadEnter: 15
         };
         if (e.code === 'NumpadDecimal') {
-          for (let t = 0; t < 16; t++) { app.mutedTracks[t] = true; MW.player.channels[t].muted = true; }
+          for (let t = 0; t < 16; t++) { app.mutedTracks[t] = true; }
         } else if (e.code === 'NumpadEnter') {
-          for (let t = 0; t < 16; t++) { app.mutedTracks[t] = false; MW.player.channels[t].muted = false; }
+          for (let t = 0; t < 16; t++) { app.mutedTracks[t] = false; }
         } else if (map[e.code] != null) {
           const t = map[e.code];
           app.mutedTracks[t] = !app.mutedTracks[t];
-          MW.player.channels[t].muted = app.mutedTracks[t];
         }
         MW.grid.render();
         MW.touchStatus('mute', ['mutedTracks']);
       } else if (d >= 0) {
         app.mutedTracks[d] = !app.mutedTracks[d];
-        MW.player.channels[d].muted = app.mutedTracks[d];
         MW.grid.render();
         MW.touchStatus('mute', ['mutedTracks']);
       }
@@ -3537,12 +3535,14 @@
   let lastMidiNote = new Array(16).fill(-1);
   const midiChannelOf = inst => (inst && inst.midiChannel ? inst.midiChannel : 0);
 
-  function midiTrigger(inst, note, chIdx) {
+  function midiTrigger(inst, note, chIdx, muted) {
     const c = midiChannelOf(inst);
     if (!c) return;
     if (lastMidiNote[chIdx] >= 0 && !inst.suppressOff) {
       midi.send([0x80 | (c - 1), lastMidiNote[chIdx], 0]);
     }
+    /* a muted track still ends the note it was playing, or it would hang */
+    if (muted) { lastMidiNote[chIdx] = -1; return; }
     const n = MW.clamp(note + 11, 0, 127);
     if (inst.midiPreset) midi.send([0xc0 | (c - 1), MW.clamp(inst.midiPreset - 1, 0, 127)]);
     midi.send([0x90 | (c - 1), n, 100]);
@@ -4017,7 +4017,6 @@
       if (!d) return;
       const t = parseInt(d.dataset.mute, 10);
       app.mutedTracks[t] = !app.mutedTracks[t];
-      MW.player.channels[t].muted = app.mutedTracks[t];
       MW.touchStatus('mute', ['mutedTracks']);
       MW.grid.render();
     });
@@ -4166,7 +4165,7 @@
     MW.player.trigger = function (ch, note, time, cell) {
       if (ch.inst && ch.inst.midiChannel) {
         /* offline export has no MIDI hardware to talk to */
-        if (!this.offline) midiTrigger(ch.inst, note, ch.idx);
+        if (!this.offline) midiTrigger(ch.inst, note, ch.idx, this.isMuted(ch));
         return;
       }
       return origTrigger.call(this, ch, note, time, cell);

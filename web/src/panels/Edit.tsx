@@ -44,7 +44,6 @@ export function EditPanel() {
   const select = (which: string) => { app.progAlt = which; MW.panels.refresh(); };
   const toggleTrack = (t: number) => {
     app.mutedTracks[t] = !app.mutedTracks[t];
-    MW.player.channels[t].muted = app.mutedTracks[t];
     MW.grid.render();
     MW.panels.refresh();
   };
@@ -67,8 +66,8 @@ export function EditPanel() {
         {Array.from({ length: 16 }, (_, t) => (
           <B key={t} onClick={() => toggleTrack(t)} on={!app.mutedTracks[t]} cls="flex-1 px-0">{t.toString(16).toUpperCase()}</B>
         ))}
-        <B onClick={() => { for (let t = 0; t < 16; t++) { app.mutedTracks[t] = false; MW.player.channels[t].muted = false; } MW.grid.render(); MW.panels.refresh(); }} cls="w-[34px]">SET</B>
-        <B onClick={() => { for (let t = 0; t < 16; t++) { app.mutedTracks[t] = true; MW.player.channels[t].muted = true; } MW.grid.render(); MW.panels.refresh(); }} cls="w-[34px]">CLR</B>
+        <B onClick={() => { for (let t = 0; t < 16; t++) { app.mutedTracks[t] = false; } MW.grid.render(); MW.panels.refresh(); }} cls="w-[34px]">SET</B>
+        <B onClick={() => { for (let t = 0; t < 16; t++) { app.mutedTracks[t] = true; } MW.grid.render(); MW.panels.refresh(); }} cls="w-[34px]">CLR</B>
       </R>
       <div class="flex min-h-0 flex-1 items-stretch gap-[2px]">
         <div class="flex min-w-0 flex-1 flex-col gap-px">

@@ -168,6 +168,11 @@
     if (!song) return MW.toast('No song to export', true);
     if (!MW.player || !MW.player.renderOffline) return MW.toast('Audio export is not available', true);
 
+    const muted = MW.player.mutedCount(song);
+    if (muted && muted === MW.player.trackCount(song)) {
+      return MW.toast('All tracks are muted. Unmute one to export.', true);
+    }
+
     MW.exporting = true;
     MW.toast('Rendering audio…');
     try {
@@ -190,7 +195,8 @@
       const base = (song.name || 'untitled').replace(/[^\w.-]+/g, '_') || 'untitled';
       download(buf, mime, base + ext);
       const seconds = rendered.duration.toFixed(1);
-      MW.toast(`Exported ${ext.slice(1).toUpperCase()} · ${seconds}s` + (rendered.truncated ? ' · first 5 minutes' : ''));
+      MW.toast(`Exported ${ext.slice(1).toUpperCase()} · ${seconds}s` + (rendered.truncated ? ' · first 5 minutes' : '')
+        + (muted ? ` · ${muted} track${muted === 1 ? '' : 's'} muted` : ''));
     } catch (err) {
       MW.toast('Export failed: ' + /** @type {any} */ (err).message, true);
     } finally {

@@ -254,6 +254,7 @@
     nextTime: 0,
     timer: null,
     channels: [],
+    previewChannel: null,
     hwVol: [64, 64, 64, 64],
 
     jumpNext: false,
@@ -318,7 +319,6 @@
         vibDepth: 0,
         portaSpeed: 0,
         noteOn: false,
-        muted: false,
         holdLeft: -1,
         decayLeft: -1,
         decayRate: 0
@@ -744,6 +744,24 @@
       return (428 / Math.max(1, ch.period)) * (ft ? Math.pow(2, ft / 96) : 1);
     },
 
+    /* The app's mute list is the only record of what is muted. Auditioning
+       an instrument is heard whatever is muted. */
+    isMuted(ch) {
+      const muted = MW.app && MW.app.mutedTracks;
+      return !!(muted && muted[ch.idx] && !ch.preview);
+    },
+
+    /* tracks the playing sequence uses */
+    trackCount(song) {
+      return song.playseq.reduce((most, b) => Math.max(most, song.blocks[b] ? Math.min(16, song.blocks[b].tracks) : 0), 0);
+    },
+
+    mutedCount(song) {
+      let count = 0;
+      for (let idx = 0; idx < this.trackCount(song); idx++) if (this.isMuted({ idx })) count++;
+      return count;
+    },
+
     /* ch.volume already starts from the instrument's volume, so the
        instrument is not multiplied in again here */
     gainFor(ch) {
@@ -751,7 +769,7 @@
       const master = MW.relativeVolume(this.song.mastervol) / 64;
       const hw = this.authentic && this.song.channels > 4 ? this.hwVol[ch.idx % 4] / 64 : 1;
       const halve = this.authentic && this.song.channels > 4 ? 0.5 : 1;
-      const mute = ch.muted ? 0 : 1;
+      const mute = this.isMuted(ch) ? 0 : 1;
       const v = (Math.max(0, Math.min(64, ch.volume + (ch.volOffset || 0))) / 64) * trackVol * master * hw * halve * mute;
       return Math.min(1, Math.max(0, v)) * 0.26;
     },
@@ -1152,7 +1170,7 @@
     const inst = song.instruments[insIdx - 1];
     if (!inst) return;
     if (player.song !== song) player.setSong(song);
-    const ch = player.channels[15];
+    const ch = player.previewChannel || (player.previewChannel = Object.assign(player.newChannel(15), { preview: true }));
     ch.inst = inst;
     ch.volume = inst.volume ?? 64;
     ch.cmd = 0;
