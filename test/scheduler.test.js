@@ -51,3 +51,86 @@ test('stop and song replacement clear pending loop and delay state', () => {
     assert.equal(p.loopLine, null); assert.equal(p.lineDelay, 0); assert.equal(p.delayLine, false);
   }
 });
+
+/* ---- position jumps and block breaks ---- */
+
+/* Plays one-line-per-step songs of four-line, two-track blocks and records
+   each row as seq:line. commands are [position, row, track, cmd, dat]. */
+function flow({ positions = 1, commands, steps = 40, blockOnly = false, speed = 1 }) {
+  const mw = runtime(['engine']); const s = mw.createSong();
+  s.blocks = Array.from({ length: positions }, () => mw.createBlock(2, 4));
+  s.playseq = s.blocks.map((_, i) => i);
+  s.tempo2 = speed;
+  for (const [pos, row, track, cmd, dat] of commands) Object.assign(s.blocks[pos].rows[row][track], { cmd, dat });
+  const p = mw.player;
+  p.setSong(s);
+  Object.assign(p, { offline: true, playing: true, blockOnly });
+  const rows = [], at = [];
+  let n = 0;
+  p.onRow = row => { rows.push(`${row.seq}:${row.line}`); at.push(n); };
+  for (; n < steps && !p.offlineDone; n++) p.step(n * 0.02);
+  return { rows: rows.join(' '), at, done: !!p.offlineDone };
+}
+
+test('F00 plays its whole line', () => {
+  const { rows, at } = flow({ positions: 2, speed: 3, steps: 7, commands: [[0, 1, 0, 0x0f, 0]] });
+  assert.equal(rows, '0:0 0:1 1:0');
+  assert.deepEqual(at, [0, 3, 6]);
+});
+
+test('1D starts the next block at its line', () => {
+  assert.equal(flow({ positions: 2, steps: 3, commands: [[0, 1, 0, 0x1d, 3]] }).rows, '0:0 0:1 1:3');
+});
+
+test('1D past the end of the next block starts at line 0', () => {
+  assert.equal(flow({ positions: 2, steps: 3, commands: [[0, 1, 0, 0x1d, 9]] }).rows, '0:0 0:1 1:0');
+});
+
+test('a delayed line finishes before its break', () => {
+  const commands = [[0, 0, 0, 0x1e, 2], [0, 0, 1, 0x0f, 0]];
+  assert.equal(flow({ positions: 2, steps: 4, commands }).rows, '0:0 0:0 0:0 1:0');
+});
+
+test('0B and 1D on one line jump to that position and line', () => {
+  const commands = [[0, 0, 0, 0x0b, 2], [0, 0, 1, 0x1d, 2]];
+  const played = flow({ positions: 3, commands });
+  assert.equal(played.rows, '0:0 2:2 2:3');
+  assert.equal(played.done, true);
+});
+
+for (const [name, cmd, dat, expected] of [
+  ['F00', 0x0f, 0, '0:0 0:1 0:0 0:1 0:0 0:1'],
+  ['1D03', 0x1d, 3, '0:0 0:1 0:3 0:0 0:1 0:3'],
+  ['0B01', 0x0b, 1, '0:0 0:1 0:0 0:1 0:0 0:1']
+]) {
+  test(`${name} stays inside Play Block`, () => {
+    const played = flow({ positions: 2, steps: 6, blockOnly: true, commands: [[0, 1, 0, cmd, dat]] });
+    assert.equal(played.rows, expected);
+    assert.equal(played.done, false);
+  });
+}
+
+test('an export stops when a jump reaches a row it has played', () => {
+  const commands = [[0, 3, 0, 0x0b, 0], [0, 3, 1, 0x0f, 0]];
+  const played = flow({ commands });
+  assert.equal(played.rows, '0:0 0:1 0:2 0:3');
+  assert.equal(played.done, true);
+});
+
+test('an export follows a jump to rows it has not played', () => {
+  const commands = [[0, 0, 0, 0x0b, 0], [0, 0, 1, 0x1d, 2]];
+  const played = flow({ commands });
+  assert.equal(played.rows, '0:0 0:2 0:3');
+  assert.equal(played.done, true);
+});
+
+test('an export plays a repeated block every time the sequence asks for it', () => {
+  const mw = runtime(['engine']); const s = mw.createSong();
+  s.blocks = [mw.createBlock(1, 2)]; s.playseq = [0, 0]; s.tempo2 = 1;
+  mw.player.setSong(s);
+  Object.assign(mw.player, { offline: true, playing: true });
+  let rows = 0;
+  mw.player.onRow = () => rows++;
+  for (let n = 0; n < 20 && !mw.player.offlineDone; n++) mw.player.step(n * 0.02);
+  assert.equal(rows, 4);
+});

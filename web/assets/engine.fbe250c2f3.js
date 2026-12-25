@@ -264,6 +264,8 @@
     loopCount: 0,
     lineDelay: 0,
     delayLine: false,
+    /* seqPos:line of every row an export has played */
+    played: new Set(),
 
     authentic: false,
     follow: false,
@@ -293,6 +295,7 @@
       this.tempo = song.deftempo || 33;
       this.tempo2 = song.tempo2 || 6;
       this.hwVol = [64, 64, 64, 64];
+      this.played.clear();
       this.channels = [];
       for (let i = 0; i < 16; i++) this.channels.push(this.newChannel(i));
     },
@@ -413,6 +416,7 @@
         // A repeated row continues tick effects but does not retrigger its
         // notes or re-arm one-shot commands, including the delay itself.
         if (!this.delayLine) this.readLine(block, time, false);
+        if (this.offline) this.played.add(this.seqPos + ':' + this.line);
         this.delayLine = false;
         if (this.onRow) this.onRow({ block: this.blockIdx, line: this.line, seq: this.seqPos });
       }
@@ -432,18 +436,6 @@
 
       this.tick++;
 
-      if (this.jumpNext) {
-        this.jumpNext = false;
-        const ln = this.pendingLine || 0;
-        this.pendingLine = null;
-        this.tick = 0;
-        this.line = 0;
-        this.advanceSeq();
-        const nb = this.song.blocks[this.blockIdx];
-        if (nb && ln > 0 && ln < nb.lines) this.line = ln;
-        return;
-      }
-
       if (this.tick >= Math.max(1, this.tempo2)) {
         this.tick = 0;
         if (this.lineDelay > 0) {
@@ -453,9 +445,16 @@
         }
         this.line++;
 
-        if (this.pendingSeq != null) {
-          this.jumpSeq(this.pendingSeq);
-          this.pendingSeq = null;
+        /* 0B picks the position, 1D the line, and both can share a row.
+           Play Block repeats its own block instead of leaving it. */
+        if (this.pendingSeq != null || this.jumpNext) {
+          const line = this.jumpNext ? this.pendingLine || 0 : 0;
+          if (this.blockOnly) this.resetFlow();
+          else if (this.pendingSeq != null) this.jumpSeq(this.pendingSeq);
+          else this.advanceSeq();
+          const next = song.blocks[this.blockIdx];
+          this.line = next && line < next.lines ? line : 0;
+          this.endIfPlayed();
           return;
         }
 
@@ -467,10 +466,19 @@
         }
         if (this.line >= block.lines) {
           this.line = 0;
-          if (!this.blockOnly) this.advanceSeq();
-          else this.resetFlow();
+          if (this.blockOnly) this.resetFlow();
+          else {
+            this.advanceSeq();
+            this.endIfPlayed();
+          }
         }
       }
+    },
+
+    /* An export ends once the song moves to a row it has already played:
+       from there it would only repeat itself. */
+    endIfPlayed() {
+      if (this.offline && !this.blockOnly && this.played.has(this.seqPos + ':' + this.line)) this.offlineDone = true;
     },
 
     advanceSeq() {
