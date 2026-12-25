@@ -81,7 +81,7 @@ The remaining functional gaps are note-length capture for MIDI key-up, the sampl
 | Delete file | yes | Removes the selected file from `DF0:` or the open OS folder. |
 | Load / save MIDI messages and maps | yes | JSON dumps; messages are not written into modules. |
 | Save instrument as raw or IFF | yes | WAV at 16-bit and the sample's own rate; IFF 8SVX at 8-bit. |
-| Export audio (browser extra) | part | WAV always; AAC through WebCodecs; MP3 where the browser exposes an encoder. |
+| Export audio (browser extra) | part | WAV always; AAC through WebCodecs; MP3 where the browser exposes an encoder. Muted tracks are left out. |
 
 ## Play panel
 
@@ -89,7 +89,7 @@ The remaining functional gaps are note-length capture for MIDI key-up, the sampl
 |---|---|---|
 | Play sequence window, 5 rows, four arrows | yes | Top to bottom: first entry, previous entry, next entry, last entry. + / − / INS / DEL / INS↓ edit the list. |
 | + / − / INS / DEL / INS↓ | yes | Plus append and remove for the last entry. |
-| Play song / Continue song / Play block / Continue block / Stop | yes | |
+| Play song / Continue song / Play block / Continue block / Stop | yes | Jumps and block breaks restart the block in Play block. |
 | "D" — play block when a note is entered | yes | The D gadget in the Play panel. |
 | Primary tempo 1–240 | yes | |
 | Secondary tempo 1–20 | yes | |
@@ -111,7 +111,7 @@ The remaining functional gaps are note-length capture for MIDI key-up, the sampl
 | Kill | yes | |
 | Transpose | yes | |
 | Repeat and repeat length | yes | |
-| Default volume | yes | |
+| Default volume | yes | A note with an instrument number starts at it; a volume command overrides it. |
 | Hold and decay | yes | Applied per note, and by command 8. |
 | New synth sound gadget | yes | "New" creates a synth with a sine table. |
 
@@ -141,7 +141,7 @@ The remaining functional gaps are note-length capture for MIDI key-up, the sampl
 | Block number index | yes | Same place-value stepping and the chosen block comes into the editor. |
 | Octave pair | yes | Left click raises an octave and loops through 1+2 … 9+A; right click lowers. |
 | E / SP / CHRD | yes | Click to toggle edit mode, note spacing and chord entry. Esc toggles edit mode (even from a field) and `~` toggles SP. |
-| Mute track lamps | yes | Click a lamp to mute or unmute that track. |
+| Mute track lamps | yes | Click a lamp to mute or unmute that track. Mutes also apply to MIDI notes and exports, and last until another module is opened. |
 | Instrument number and name | yes | Left click steps forward and right click back; the name follows the current instrument. |
 | Song selector | yes | ◀ ▶ and the number step through the songs in memory. |
 
@@ -192,7 +192,7 @@ The remaining functional gaps are note-length capture for MIDI key-up, the sampl
 | Feature | Status | Notes |
 |---|---|---|
 | Per-track relative volume 1–64 | yes | |
-| Master volume | yes | |
+| Master volume | yes | 1–64, like the track volumes. |
 
 ## Misc panel
 
@@ -238,7 +238,7 @@ The remaining functional gaps are note-length capture for MIDI key-up, the sampl
 | Synthsound programs, all 24 commands | yes | Including envelopes and VWF as the vibrato shape. |
 | Hybrid sounds | yes | |
 | Tempo via command 9 and F | yes | |
-| Position jump | yes | |
+| Position jump | yes | Jumps and block breaks take effect once their line has finished. A 1D on the same line sets the line to start from. |
 
 ## MIDI
 
