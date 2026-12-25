@@ -512,3 +512,16 @@ test('a tab taking over follows the slot order it has just read', async () => {
   assert.equal(await pointer(), 'a');
   assert.equal(await slotName('b'), 'two');
 });
+
+test('muting a track schedules an autosave, repainting the lamps does not', () => {
+  const mw = runtime(['store', 'storage']);
+  mw.app = { mutedTracks: [false] };
+  mw.store = mw.createStore(mw.app);
+  let scheduled = 0;
+  mw.storage.schedule = () => { scheduled++; };
+  mw.storage.init();
+  mw.store.commit(['mutedTracks'], 'status');
+  assert.equal(scheduled, 0);
+  mw.store.commit(['mutedTracks'], 'mute');
+  assert.equal(scheduled, 1);
+});

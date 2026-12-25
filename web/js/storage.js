@@ -395,6 +395,9 @@
           if (ev && ev.reason === 'memory') return;
           this.schedule();
         });
+        MW.store.subscribe('mutedTracks', ev => {
+          if (ev && ev.reason === 'mute') this.schedule();
+        });
       }
       if (typeof document !== 'undefined' && document.addEventListener) {
         document.addEventListener('visibilitychange', () => {
