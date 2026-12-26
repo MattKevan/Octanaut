@@ -49,3 +49,15 @@ test('a MOD cut inside its patterns says so', () => {
   assert.throws(() => load(file), err => err.friendly && err.message === 'This MOD file is cut short. Try another copy.');
   assert.equal(mw.detectFile(file), 'song');
 });
+
+test('leftover order entries are ignored when the last sample is cut short too', () => {
+  const s = load(mod({ orders: [0, 1, 3], songLen: 2, patterns: 2, sampleBytes: 20000, cut: 2 }));
+  assert.equal(s.blocks.length, 2);
+  assert.equal(s.instruments[0].data[0], 100 / 128);
+});
+
+test('an unplayed pattern still counts when the last sample is cut short', () => {
+  const s = load(mod({ orders: [0, 1, 2], songLen: 2, patterns: 3, cut: 2 }));
+  assert.equal(s.blocks.length, 3);
+  assert.equal(s.instruments[0].data[0], 100 / 128);
+});

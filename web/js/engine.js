@@ -544,6 +544,8 @@
         }
 
         this.startEffect(ch, time, cell);
+        /* the song has stopped: a note on a later track would never end */
+        if (cell.cmd === 0x0f && cell.dat === 0xfe) return;
       }
     },
 
@@ -566,6 +568,10 @@
       return this.pcmBuffer(inst);
     },
 
+    isClassic() {
+      return !!MW.app && MW.app.depth === 'classic';
+    },
+
     /* Resample once to the context rate so playbackRate stays near 1.
        Safari is unhappy with very low playback rates, and this is better
        quality anyway: one proper interpolation instead of a per-voice one.
@@ -577,7 +583,7 @@
       if (!inst.data || !audio.ctx) return null;
       const sr = audio.ctx.sampleRate;
       const c2 = inst.c2rate || 8363;
-      const classic = (MW.app && MW.app.depth) === 'classic';
+      const classic = this.isClassic();
       const key = sr + ':' + c2 + ':' + inst.data.length + ':' + (classic ? 'c' : 'e');
       if (inst._abuf && inst._abufKey === key) return inst._abuf;
 
@@ -733,7 +739,9 @@
       gain.gain.setValueAtTime(0, time);
       gain.gain.linearRampToValueAtTime(v, time + 0.002);
 
-      src.onended = () => { if (ch.src === src) { ch.src = null; ch.gain = null; ch.pan = null; } };
+      /* an export pauses between slices, so when this fires there depends on
+         where a slice ends; its volume slides and holds must not */
+      if (!this.offline) src.onended = () => { if (ch.src === src) { ch.src = null; ch.gain = null; ch.pan = null; } };
       try { src.start(time, startAt); } catch (e) { /* ignore */ }
     },
 
@@ -1107,12 +1115,14 @@
       inst._abuf = null; inst._abufKey = null;
       inst._synthBuf = null; inst._synthKey = null;
     }
+    const classic = this.isClassic();
     const copy = Object.assign(Object.create(this), {
       played: new Set(), channels: [], hwVol: [], triggers: {}, timer: null,
       onRow: null, onStop: null, sync: false,
       rate: this.rate, authentic: this.authentic,
       offline: true, offlineDone: false, playing: false, nextTime: 0,
-      isMuted: ch => !!mutedTracks[ch.idx]
+      isMuted: ch => !!mutedTracks[ch.idx],
+      isClassic: () => classic
     });
     copy.setSong(own);
     copy.playing = true;

@@ -52,6 +52,9 @@ function pausingContext(made, look = () => {}) {
     async startRendering() {
       for (const { t, reached } of this.pauses.sort((a, b) => a.t - b.t)) {
         this.currentTime = t;
+        for (const n of this.sources) {
+          if (n.onended && !n.loop && n.started + n.buffer.duration < t) { n.onended(); n.onended = null; }
+        }
         const resumed = new Promise(done => { this.resumed = done; });
         reached();
         await resumed;
@@ -62,18 +65,18 @@ function pausingContext(made, look = () => {}) {
   };
 }
 
-/* One track, speed 6. commands are [row, cmd, dat, note]. */
-function setup({ lines = 4, commands = [], blocks = 1, Context = fakeContext, look } = {}) {
+/* Speed 6. commands are [row, cmd, dat, note, track]. */
+function setup({ lines = 4, commands = [], blocks = 1, tracks = 1, Context = fakeContext, look } = {}) {
   const made = [], events = [];
   const mw = runtime(['engine'], { OfflineAudioContext: Context(made, look) });
   const song = mw.createSong();
-  song.blocks = Array.from({ length: blocks }, () => mw.createBlock(1, lines));
+  song.blocks = Array.from({ length: blocks }, () => mw.createBlock(tracks, lines));
   song.playseq = song.blocks.map((_, i) => i);
   song.deftempo = 33; song.tempo2 = 6;
   const inst = song.instruments[0] = mw.createInstrument('sample');
   inst.data = new Float32Array(400).fill(0.5);
-  for (const [row, cmd, dat, note] of commands) {
-    Object.assign(song.blocks[0].rows[row][0], { cmd, dat }, note ? { note, ins: 1 } : {});
+  for (const [row, cmd, dat, note, track] of commands) {
+    Object.assign(song.blocks[0].rows[row][track || 0], { cmd, dat }, note ? { note, ins: 1 } : {});
   }
   mw.app = { song, mutedTracks: new Array(16).fill(false) };
   mw.toast = () => {};
@@ -267,4 +270,46 @@ test('an error while scheduling fails the export', async () => {
   };
   await assert.rejects(render(player, song), /broken row/);
   assert.equal(mw.audio.ctx, live);
+});
+
+test('slices keep the volume changes of notes that have ended', async () => {
+  const slides = Array.from({ length: 10 }, (_, i) => [20 + i, 0x0d, 1]);
+  const phrase = { lines: 40, commands: [[0, 0, 0, 13], ...slides, [32, 0, 0, 13]] };
+  const volumes = async Context => {
+    const s = setup({ ...phrase, Context });
+    s.song.blocks[0].rows[32][0].ins = 0;
+    s.song.playseq = new Array(10).fill(0);
+    await render(s.player, s.song);
+    return s.made[0].gains.map(g => g.gain.calls);
+  };
+  assert.deepEqual(await volumes(pausingContext), await volumes(fakeContext));
+});
+
+/* ---- found in review ---- */
+
+for (const offline of [true, false]) {
+  test(`0FFE leaves no note from a later track sounding ${offline ? 'in an export' : 'live'}`, async () => {
+    const { mw, player, song, made } = setup({ tracks: 2, commands: [[1, 0x0f, 0xfe], [1, 0, 0, 13, 1]] });
+    if (offline) {
+      await render(player, song);
+    } else {
+      const Live = fakeContext(made);
+      mw.audio.useContext(new Live(2, 1000, 1000));
+      Object.assign(player, { playing: true, line: 1 });
+      player.step(0.1);
+    }
+    assert.deepEqual(made[0].sources.filter(s => s.stopped == null), []);
+  });
+}
+
+test('changing the sound quality during a render does not reach the export', () => {
+  const { mw, player, song, inst } = setup();
+  inst.data.fill(0.501); inst.bits16 = true;
+  mw.app.depth = 'enhanced';
+  const copy = player.offlineCopy(song);
+  mw.app.depth = 'classic';
+  mw.audio.ctx = new (fakeContext([]))(2, 1000, 8363);
+  const first = p => p.pcmBuffer(p.song.instruments[0]).getChannelData(0)[0];
+  assert.equal(first(copy), Math.fround(0.501));
+  assert.equal(first(player), Math.fround(64 / 127));
 });
