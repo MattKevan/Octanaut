@@ -5,7 +5,7 @@ const runtime = require('./helpers/runtime');
 
 /* Records every timed call. Nodes share one shape, so any create* works. */
 function fakeContext(made) {
-  return class {
+  return class Context {
     constructor(channels, length, sampleRate) {
       Object.assign(this, { channels, length, sampleRate, currentTime: 0, destination: {}, sources: [], filters: [], gains: [] });
       made.push(this);
@@ -42,10 +42,30 @@ function fakeContext(made) {
   };
 }
 
+/* Adds suspend and resume. Rendering stops at each time in turn, as a
+   browser does, and `look` sees the context just after each resume. */
+function pausingContext(made, look = () => {}) {
+  return class extends fakeContext(made) {
+    constructor(...args) { super(...args); this.pauses = []; }
+    suspend(t) { return new Promise(reached => { this.pauses.push({ t, reached }); }); }
+    resume() { this.resumed(); return Promise.resolve(); }
+    async startRendering() {
+      for (const { t, reached } of this.pauses.sort((a, b) => a.t - b.t)) {
+        this.currentTime = t;
+        const resumed = new Promise(done => { this.resumed = done; });
+        reached();
+        await resumed;
+        look(this, t);
+      }
+      return super.startRendering();
+    }
+  };
+}
+
 /* One track, speed 6. commands are [row, cmd, dat, note]. */
-function setup({ lines = 4, commands = [], blocks = 1 } = {}) {
+function setup({ lines = 4, commands = [], blocks = 1, Context = fakeContext, look } = {}) {
   const made = [], events = [];
-  const mw = runtime(['engine'], { OfflineAudioContext: fakeContext(made) });
+  const mw = runtime(['engine'], { OfflineAudioContext: Context(made, look) });
   const song = mw.createSong();
   song.blocks = Array.from({ length: blocks }, () => mw.createBlock(1, lines));
   song.playseq = song.blocks.map((_, i) => i);
@@ -182,4 +202,69 @@ test('the last notes fade over four seconds', async () => {
   assert.deepEqual(hold.slice(0, 2), ['setValueAtTime', 0.85]); near(hold[2], end);
   assert.deepEqual(fade.slice(0, 2), ['linearRampToValueAtTime', 0]); near(fade[2], end + 4);
   assert.equal(out.truncated, false);
+});
+
+/* ---- slices ---- */
+
+/* about 30 seconds with a note on every row */
+const long = { lines: 250, commands: Array.from({ length: 250 }, (_, row) => [row, 0, 0, 13]) };
+const starts = ctx => ctx.sources.map(s => s.started);
+
+test('notes are scheduled a few seconds ahead', async () => {
+  const seen = [];
+  const { player, song, pulse } = setup({
+    ...long, Context: pausingContext,
+    look: (ctx, t) => seen.push([t, starts(ctx).at(-1)])
+  });
+  await render(player, song);
+  assert.deepEqual(seen.map(s => s[0]), [5, 10, 15, 20, 25, 30]);
+  for (const [t, newest] of seen) {
+    assert.ok(newest <= t + 6 + pulse, `${newest} is scheduled at ${t}`);
+  }
+});
+
+test('nothing is scheduled in the past', async () => {
+  let known = 0;
+  const { player, song } = setup({
+    ...long, Context: pausingContext,
+    look: (ctx, t) => {
+      for (const start of starts(ctx).slice(known)) if (known) assert.ok(start >= t, `${start} is added at ${t}`);
+      known = ctx.sources.length;
+    }
+  });
+  await render(player, song);
+  assert.equal(known, 250);
+});
+
+test('slices schedule the same notes as one pass', async () => {
+  const whole = setup(long), sliced = setup({ ...long, Context: pausingContext });
+  await render(whole.player, whole.song);
+  await render(sliced.player, sliced.song);
+  assert.equal(whole.made[0].sources.length, 250);
+  assert.deepEqual(starts(sliced.made[0]), starts(whole.made[0]));
+});
+
+test('live audio is itself again between slices', async () => {
+  const contexts = [];
+  const live = { name: 'live' };
+  const s = setup({ ...long, Context: pausingContext, look: () => contexts.push(s.mw.audio.ctx) });
+  s.mw.audio.ctx = live;
+  s.player.channels = [];
+  await render(s.player, s.song);
+  assert.equal(contexts.length, 6);
+  assert.ok(contexts.every(ctx => ctx === live));
+  assert.equal(s.mw.audio.ctx, live);
+});
+
+test('an error while scheduling fails the export', async () => {
+  const live = { name: 'live' };
+  const { mw, player, song } = setup({ ...long, Context: pausingContext });
+  mw.audio.ctx = live;
+  const step = player.step;
+  player.step = function (time) {
+    if (mw.audio.ctx && time > 12) throw new Error('broken row');
+    return step.call(this, time);
+  };
+  await assert.rejects(render(player, song), /broken row/);
+  assert.equal(mw.audio.ctx, live);
 });

@@ -1096,6 +1096,8 @@
   /* longest export, and the fade that follows the last row, in seconds */
   MW.EXPORT_LIMIT = 1200;
   const EXPORT_FADE = 4;
+  const SLICE = 5;
+  const LOOK_AHEAD = 1;
 
   player.offlineCopy = function (song) {
     const mutedTracks = ((MW.app && MW.app.mutedTracks) || []).slice();
@@ -1154,17 +1156,48 @@
     const copy = this.offlineCopy(song);
 
     const live = audio.snapshot();
-    try {
-      audio.useContext(ctx);
-      const level = /** @type {any} */ (audio.master).gain;
-      level.setValueAtTime(level.value, seconds);
-      level.linearRampToValueAtTime(0, seconds + EXPORT_FADE);
-      advance(copy, seconds - 1e-6);
-    } finally {
-      audio.restore(live);
+    audio.useContext(ctx);
+    const level = /** @type {any} */ (audio.master).gain;
+    level.setValueAtTime(level.value, seconds);
+    level.linearRampToValueAtTime(0, seconds + EXPORT_FADE);
+    let graph = audio.snapshot();
+    audio.restore(live);
+
+    /* Schedule up to a time, borrowing the shared audio graph meanwhile. */
+    const feed = until => {
+      const current = audio.snapshot();
+      audio.restore(graph);
+      try {
+        advance(copy, Math.min(until, seconds - 1e-6));
+      } finally {
+        graph = audio.snapshot();
+        audio.restore(current);
+      }
+    };
+
+    /* A browser works through every scheduled voice all the time, so a long
+       song scheduled at once takes minutes. Pause the render to schedule a
+       slice at a time instead, where the browser can. */
+    /** @type {any} */
+    let failed = null;
+    if (typeof ctx.suspend === 'function') {
+      feed(SLICE + LOOK_AHEAD);
+      for (let t = SLICE; t < seconds; t += SLICE) {
+        ctx.suspend(t).then(() => {
+          try {
+            if (!failed) feed(t + SLICE + LOOK_AHEAD);
+          } catch (err) {
+            failed = err;
+          }
+          return ctx.resume();
+        }).catch(err => { failed = failed || err; });
+      }
+    } else {
+      feed(seconds);
     }
 
     const rendered = await ctx.startRendering();
+    if (failed) throw failed;
 
     /* trim the tail so the file does not carry silence */
     const left = rendered.getChannelData(0);
