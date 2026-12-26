@@ -92,3 +92,48 @@ test('an export cut at the limit says so', async () => {
   await mw.exportAudio('wav');
   assert.equal(toasts.at(-1), 'Exported WAV · 1204.0s · first 20 minutes');
 });
+
+test('AAC encoding waits for the encoder instead of queueing the whole song', async () => {
+  let most = 0;
+  class Encoder {
+    static async isConfigSupported() { return { supported: true }; }
+    constructor({ output }) { this.output = output; this.encodeQueueSize = 0; }
+    configure() {}
+    encode() {
+      most = Math.max(most, ++this.encodeQueueSize);
+      setImmediate(() => {
+        this.encodeQueueSize--;
+        this.output({ byteLength: 1, copyTo: bytes => { bytes[0] = 7; } });
+        if (this.ondequeue) this.ondequeue();
+      });
+    }
+    async flush() { while (this.encodeQueueSize) await new Promise(resolve => setImmediate(resolve)); }
+    close() {}
+  }
+  const mw = require('./helpers/runtime')(['audio-export'], {
+    setTimeout, AudioEncoder: Encoder, AudioData: class { close() {} }
+  });
+  const frames = 1024 * 1000, silence = new Float32Array(frames);
+  const out = await mw.encodeAAC({ buffer: { getChannelData: () => silence }, end: frames, sampleRate: 44100 });
+  assert.equal(out.byteLength, 1000 * 8);
+  assert.ok(most <= 100, `${most} blocks were queued`);
+});
+
+test('AAC encoding stops when the encoder fails', async () => {
+  class Encoder {
+    static async isConfigSupported() { return { supported: true }; }
+    constructor({ error }) { this.error = error; this.encodeQueueSize = 0; }
+    configure() {}
+    encode() {
+      if (this.closed) throw new Error('encoder is closed');
+      if (++this.encodeQueueSize === 100) setImmediate(() => { this.closed = true; this.error(new Error('no memory')); });
+    }
+    async flush() {}
+    close() {}
+  }
+  const mw = require('./helpers/runtime')(['audio-export'], {
+    setTimeout, AudioEncoder: Encoder, AudioData: class { close() {} }
+  });
+  const frames = 1024 * 200, silence = new Float32Array(frames);
+  await assert.rejects(mw.encodeAAC({ buffer: { getChannelData: () => silence }, end: frames, sampleRate: 44100 }), /no memory/);
+});

@@ -106,6 +106,15 @@
     const frames = rendered.end;
     const block = 1024;
     for (let offset = 0; offset < frames; offset += block) {
+      /* Queued blocks hold copies of the audio, so a long song would need over
+         a gigabyte. The timer covers an encoder that never says it is ready. */
+      while (encoder.encodeQueueSize >= 100 && !failed) {
+        await new Promise(resolve => {
+          encoder.ondequeue = resolve;
+          setTimeout(resolve, 100);
+        });
+      }
+      if (failed) throw failed;
       const n = Math.min(block, frames - offset);
       const data = new Float32Array(n * 2);
       data.set(left.subarray(offset, offset + n), 0);
