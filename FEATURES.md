@@ -80,8 +80,8 @@ The remaining functional gaps are note-length capture for MIDI key-up, the sampl
 | INFO / ICON on save | no | |
 | Delete file | yes | Removes the selected file from `DF0:` or the open OS folder. |
 | Load / save MIDI messages and maps | yes | JSON dumps; messages are not written into modules. |
-| Save instrument as raw or IFF | yes | WAV at 16-bit and the sample's own rate; IFF 8SVX at 8-bit. |
-| Export audio (browser extra) | part | WAV always; AAC through WebCodecs; MP3 where the browser exposes an encoder. Muted tracks are left out. |
+| Save instrument as raw or IFF | yes | WAV at 16-bit and the sample's own rate; IFF 8SVX at 8-bit, at the pitch it plays. |
+| Export audio (browser extra) | part | WAV always; AAC through WebCodecs; MP3 where the browser exposes an encoder. Runs to the end of the song, up to 20 minutes, with a 4-second fade. Muted tracks are left out. |
 
 ## Play panel
 
