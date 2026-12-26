@@ -1,0 +1,185 @@
+/* Exports: how long a song is, what gets scheduled, and what stays untouched. */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const runtime = require('./helpers/runtime');
+
+/* Records every timed call. Nodes share one shape, so any create* works. */
+function fakeContext(made) {
+  return class {
+    constructor(channels, length, sampleRate) {
+      Object.assign(this, { channels, length, sampleRate, currentTime: 0, destination: {}, sources: [], filters: [], gains: [] });
+      made.push(this);
+    }
+    param(value = 0) {
+      const calls = [];
+      const p = { value, calls };
+      for (const name of ['setValueAtTime', 'linearRampToValueAtTime', 'setTargetAtTime', 'cancelAndHoldAtTime', 'cancelScheduledValues']) {
+        p[name] = (...args) => { calls.push([name, ...args]); };
+      }
+      return p;
+    }
+    node(list) {
+      const n = { connect() {}, disconnect() {}, gain: this.param(1), pan: this.param(), frequency: this.param(), Q: this.param(), playbackRate: this.param(1) };
+      if (list) list.push(n);
+      return n;
+    }
+    createGain() { return this.node(this.gains); }
+    createBiquadFilter() { return this.node(this.filters); }
+    createWaveShaper() { return this.node(); }
+    createAnalyser() { return this.node(); }
+    createStereoPanner() { return this.node(); }
+    createBufferSource() {
+      const n = this.node(this.sources);
+      n.start = t => { n.started = t; };
+      n.stop = t => { n.stopped = t; };
+      return n;
+    }
+    createBuffer(count, length, rate) {
+      const data = Array.from({ length: count }, () => new Float32Array(length));
+      return { length, duration: length / rate, getChannelData: i => data[i] };
+    }
+    async startRendering() { return this.createBuffer(2, this.length, this.sampleRate); }
+  };
+}
+
+/* One track, speed 6. commands are [row, cmd, dat, note]. */
+function setup({ lines = 4, commands = [], blocks = 1 } = {}) {
+  const made = [], events = [];
+  const mw = runtime(['engine'], { OfflineAudioContext: fakeContext(made) });
+  const song = mw.createSong();
+  song.blocks = Array.from({ length: blocks }, () => mw.createBlock(1, lines));
+  song.playseq = song.blocks.map((_, i) => i);
+  song.deftempo = 33; song.tempo2 = 6;
+  const inst = song.instruments[0] = mw.createInstrument('sample');
+  inst.data = new Float32Array(400).fill(0.5);
+  for (const [row, cmd, dat, note] of commands) {
+    Object.assign(song.blocks[0].rows[row][0], { cmd, dat }, note ? { note, ins: 1 } : {});
+  }
+  mw.app = { song, mutedTracks: new Array(16).fill(false) };
+  mw.toast = () => {};
+  mw.player.setSong(song);
+  mw.emit = name => events.push(name);
+  const pulse = mw.pulseSeconds(33, 6);
+  return { mw, song, inst, player: mw.player, made, events, pulse, row: n => n * 6 * pulse };
+}
+const near = (got, want) => assert.ok(Math.abs(got - want) < 1e-6, `${got} is not ${want}`);
+const render = (player, song, options) => player.renderOffline(song, { sampleRate: 1000, ...options });
+
+/* ---- length ---- */
+
+test('a song is measured to its last row', () => {
+  const { player, song, row } = setup({ lines: 64 });
+  const { seconds, truncated } = player.measureSong(song);
+  near(seconds, row(64));
+  assert.equal(truncated, false);
+});
+
+test('tempo and speed changes count', () => {
+  const { player, song, pulse } = setup({ commands: [[0, 0x09, 3]] });
+  near(player.measureSong(song).seconds, 4 * 3 * pulse);
+});
+
+test('a repeating song is measured once', () => {
+  const { player, song, row } = setup({ commands: [[3, 0x0b, 0]] });
+  const { seconds, truncated } = player.measureSong(song);
+  near(seconds, row(4));
+  assert.equal(truncated, false);
+});
+
+test('a song past the limit is cut', () => {
+  const { player, song } = setup({ lines: 64 });
+  const { seconds, truncated } = player.measureSong(song, 1);
+  assert.equal(seconds, 1);
+  assert.equal(truncated, true);
+});
+
+test('a song that ends exactly at the limit is not cut', () => {
+  const { player, song, row } = setup();
+  assert.equal(player.measureSong(song, row(4)).truncated, false);
+});
+
+test('exports may run for 20 minutes', () => {
+  const { mw, player, song } = setup({ lines: 3200, blocks: 5 });
+  assert.equal(mw.EXPORT_LIMIT, 1200);
+  assert.equal(player.measureSong(song).seconds, 1200);
+});
+
+/* ---- the user's song and player ---- */
+
+for (const [name, run] of [
+  ['measuring', (player, song) => player.measureSong(song)],
+  ['rendering', (player, song) => render(player, song)]
+]) {
+  test(`${name} leaves the player and song alone`, async () => {
+    const { mw, player, song, events } = setup({
+      commands: [[0, 0x0c, 0x90, 13], [1, 0x15, 3], [2, 0x0f, 0xf9]]
+    });
+    song.flags.filteron = 0;
+    Object.assign(player, { line: 2, tempo: 40 });
+    const audio = JSON.stringify(mw.audio);
+    const state = () => JSON.stringify([song, player.seqPos, player.line, player.tempo, player.playing, player.offline, player.channels, [...player.played]]);
+    const before = state();
+    await run(player, song);
+    assert.equal(state(), before);
+    assert.equal(player.song, song);
+    assert.equal(JSON.stringify(mw.audio), audio);
+    assert.deepEqual(events, []);
+  });
+}
+
+test('an export sends no MIDI', async () => {
+  const { mw, player, song, inst } = setup({
+    lines: 6,
+    commands: [[0, 0x10, 0, 13], [1, 0x1c, 5], [2, 0x0a, 5], [3, 0x0d, 5], [4, 0x0f, 0xfa], [5, 0x0e, 5]]
+  });
+  inst.midiChannel = 1;
+  mw.app.midiMessages = [{ data: [1, 2] }];
+  const sent = [];
+  mw.midi = { enabled: true, send: data => sent.push(data) };
+  await render(player, song);
+  assert.deepEqual(sent, []);
+});
+
+test('muting during a render does not reach the export', () => {
+  const { mw, player, song } = setup();
+  const copy = player.offlineCopy(song);
+  mw.app.mutedTracks[0] = true;
+  assert.equal(copy.isMuted({ idx: 0 }), false);
+  assert.equal(player.isMuted({ idx: 0 }), true);
+});
+
+test('editing during a render does not reach the export', () => {
+  const { player, song } = setup();
+  const copy = player.offlineCopy(song);
+  song.blocks[0].rows[0][0].note = 20;
+  assert.equal(copy.song.blocks[0].rows[0][0].note, 0);
+});
+
+/* ---- what is scheduled ---- */
+
+test('0FFE stops the notes where it is', async () => {
+  const { player, song, made, row } = setup({ commands: [[0, 0, 0, 13], [2, 0x0f, 0xfe]] });
+  await render(player, song);
+  assert.equal(made[0].sources.length, 1);
+  assert.ok(made[0].sources[0].stopped >= row(2), String(made[0].sources[0].stopped));
+  assert.ok(made[0].sources[0].stopped < row(2) + 0.02);
+});
+
+test('filter commands land on their row', async () => {
+  const { player, song, made, row } = setup({ commands: [[2, 0x0f, 0xf9]] });
+  await render(player, song);
+  const [call] = made[0].filters[0].frequency.calls.filter(c => c[0] === 'setTargetAtTime');
+  assert.equal(call[1], 2400);
+  near(call[2], row(2));
+});
+
+test('the last notes fade over four seconds', async () => {
+  const { player, song, made, row } = setup({ commands: [[0, 0, 0, 13]] });
+  const out = await render(player, song);
+  const end = row(4);
+  assert.equal(made[0].length, Math.ceil((end + 4) * 1000));
+  const [hold, fade] = made[0].gains[0].gain.calls;
+  assert.deepEqual(hold.slice(0, 2), ['setValueAtTime', 0.85]); near(hold[2], end);
+  assert.deepEqual(fade.slice(0, 2), ['linearRampToValueAtTime', 0]); near(fade[2], end + 4);
+  assert.equal(out.truncated, false);
+});

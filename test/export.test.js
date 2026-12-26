@@ -76,3 +76,19 @@ for (const [muted, message] of [
     assert.equal(mw.exporting, muted === 4 ? undefined : false);
   });
 }
+
+test('an export cut at the limit says so', async () => {
+  const mw = require('./helpers/runtime')(['engine', 'audio-export'], {
+    setTimeout: fn => fn(),
+    URL: { createObjectURL: () => 'blob:', revokeObjectURL() {} },
+    document: { createElement: () => ({ click() {} }), addEventListener() {}, querySelectorAll: () => [], getElementById: () => null }
+  });
+  const song = mw.createSong();
+  mw.app = { song, mutedTracks: [] };
+  const toasts = [];
+  mw.toast = text => toasts.push(text);
+  const silence = new Float32Array(4);
+  mw.player.renderOffline = async () => ({ buffer: { getChannelData: () => silence }, end: 4, sampleRate: 44100, duration: 1204, truncated: true });
+  await mw.exportAudio('wav');
+  assert.equal(toasts.at(-1), 'Exported WAV · 1204.0s · first 20 minutes');
+});

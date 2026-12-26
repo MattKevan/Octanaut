@@ -195,7 +195,7 @@
       const base = (song.name || 'untitled').replace(/[^\w.-]+/g, '_') || 'untitled';
       download(buf, mime, base + ext);
       const seconds = rendered.duration.toFixed(1);
-      MW.toast(`Exported ${ext.slice(1).toUpperCase()} · ${seconds}s` + (rendered.truncated ? ' · first 5 minutes' : '')
+      MW.toast(`Exported ${ext.slice(1).toUpperCase()} · ${seconds}s` + (rendered.truncated ? ' · first 20 minutes' : '')
         + (muted ? ` · ${muted} track${muted === 1 ? '' : 's'} muted` : ''));
     } catch (err) {
       MW.toast('Export failed: ' + /** @type {any} */ (err).message, true);

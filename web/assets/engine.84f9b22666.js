@@ -228,9 +228,9 @@
       return `${ctx.state} · ${ctx.sampleRate} Hz · ${ctx.baseLatency ? ctx.baseLatency.toFixed(3) + ' s' : ''}`;
     },
 
-    setFilter(on) {
+    setFilter(on, time) {
       if (!this.filter) return;
-      this.filter.frequency.setTargetAtTime(on ? 2400 : 16000, this.ctx.currentTime, 0.03);
+      this.filter.frequency.setTargetAtTime(on ? 2400 : 16000, time == null ? this.ctx.currentTime : time, 0.03);
     }
   };
 
@@ -855,7 +855,10 @@
           } else if (ch.dat < 0xf1) {
             this.tempo = MW.clamp(ch.dat, 1, 240);
           } else if (ch.dat === 0xfe) {
-            this.stop();
+            if (this.offline) {
+              this.channels.forEach(c => this.silence(c, time));
+              this.offlineDone = true;
+            } else this.stop();
           } else if (ch.dat === 0xff) {
             this.silence(ch, time);
             ch.noteOn = false;
@@ -870,10 +873,10 @@
             }
           } else if (ch.dat === 0xf8) {
             this.song.flags.filteron = 0;
-            audio.setFilter(false);
+            audio.setFilter(false, time);
           } else if (ch.dat === 0xf9) {
             this.song.flags.filteron = 1;
-            audio.setFilter(true);
+            audio.setFilter(true, time);
           } else if (ch.dat === 0xfd) {
             ch.period = MW.period(MW.clamp((cell && cell.note ? cell.note : ch.note) + (this.song.playtransp || 0) + (inst ? inst.transpose || 0 : 0), 1, 120));
             if (ch.src) ch.src.playbackRate.setValueAtTime(this.rateFor(ch), time);
@@ -885,7 +888,7 @@
         case 0x10: {
           const messages = (MW.app && MW.app.midiMessages) || [];
           const message = messages[ch.dat];
-          if (message && MW.midi) MW.midi.send(message.data);
+          if (message) this.sendMidi(message.data);
           break;
         }
         case 0x16:
@@ -900,18 +903,18 @@
           break;
         case 0x1c:
           if (inst && inst.midiChannel && MW.midi) {
-            MW.midi.send([0xc0 | (inst.midiChannel - 1), ch.dat & 0x7f]);
+            this.sendMidi([0xc0 | (inst.midiChannel - 1), ch.dat & 0x7f]);
             inst.midiPreset = ch.dat & 0x7f;
           }
           break;
         case 0x0a:
           if (inst && inst.midiChannel && MW.midi) {
-            MW.midi.send([0xa0 | (inst.midiChannel - 1), (ch.note || 0) & 0x7f, ch.dat & 0x7f]);
+            this.sendMidi([0xa0 | (inst.midiChannel - 1), (ch.note || 0) & 0x7f, ch.dat & 0x7f]);
           }
           break;
         case 0x0d:
           if (inst && inst.midiChannel && MW.midi) {
-            MW.midi.send([0xd0 | (inst.midiChannel - 1), ch.dat & 0x7f]);
+            this.sendMidi([0xd0 | (inst.midiChannel - 1), ch.dat & 0x7f]);
           }
           break;
         case 0x1e:
@@ -957,9 +960,14 @@
       return !!(cell && cell.ins && !cell.note && !cell.cmd && !cell.dat);
     },
 
+    /* an export has no MIDI hardware to talk to */
+    sendMidi(data) {
+      if (MW.midi && !this.offline) MW.midi.send(data);
+    },
+
     midiCC(inst, controller, value) {
       if (!MW.midi || !MW.midi.enabled || !inst || !inst.midiChannel) return;
-      MW.midi.send([0xb0 | (inst.midiChannel - 1), controller & 0x7f, value & 0x7f]);
+      this.sendMidi([0xb0 | (inst.midiChannel - 1), controller & 0x7f, value & 0x7f]);
     },
 
     decodeVolume(dat) {
@@ -1080,98 +1088,91 @@
 
   /* ---------------------------------------------------------- offline render
    *
-   * Renders the current song through the same scheduler and voice code, but
-   * against an OfflineAudioContext. The result is a stereo AudioBuffer that
-   * the WAV, AAC and MP3 encoders can consume without touching the speakers.
+   * Exports run the same scheduler and voice code on a private copy of the
+   * player and song, so playing, editing or muting meanwhile changes neither
+   * the export nor the user's work. A silent pass finds the song's length,
+   * then a second one plays it into an OfflineAudioContext.
    */
+  /* longest export, and the fade that follows the last row, in seconds */
+  MW.EXPORT_LIMIT = 1200;
+  const EXPORT_FADE = 4;
+
+  player.offlineCopy = function (song) {
+    const mutedTracks = ((MW.app && MW.app.mutedTracks) || []).slice();
+    const own = MW.cloneSong(song);
+    for (const inst of own.instruments) {
+      if (!inst) continue;
+      inst._abuf = null; inst._abufKey = null;
+      inst._synthBuf = null; inst._synthKey = null;
+    }
+    const copy = Object.assign(Object.create(this), {
+      played: new Set(), channels: [], hwVol: [], triggers: {}, timer: null,
+      onRow: null, onStop: null, sync: false,
+      rate: this.rate, authentic: this.authentic,
+      offline: true, offlineDone: false, playing: false, nextTime: 0,
+      isMuted: ch => !!mutedTracks[ch.idx]
+    });
+    copy.setSong(own);
+    copy.playing = true;
+    return copy;
+  };
+
+  /* Steps an offline copy to a time, or to the end of its song. */
+  function advance(copy, until) {
+    while (copy.playing && !copy.offlineDone && copy.nextTime < until) {
+      copy.step(copy.nextTime);
+      copy.nextTime += copy.pulse;
+    }
+  }
+
+  player.measureSong = function (song, maxSeconds) {
+    const limit = maxSeconds || MW.EXPORT_LIMIT;
+    const copy = this.offlineCopy(song);
+    const live = audio.snapshot();
+    /* without a context the scheduler runs but makes no voices */
+    audio.ctx = null;
+    audio.filter = null;
+    try {
+      advance(copy, limit - 1e-6);
+    } finally {
+      audio.restore(live);
+    }
+    return { seconds: Math.min(copy.nextTime, limit), truncated: copy.playing && !copy.offlineDone };
+  };
+
   player.renderOffline = async function (song, options) {
     const opts = options || {};
     const sampleRate = opts.sampleRate || 44100;
-    const maxSeconds = Math.min(600, Math.max(1, opts.maxSeconds || 300));
-
-    let lines = 0;
-    for (const b of song.playseq) {
-      const block = song.blocks[b];
-      if (block) lines += block.lines;
-    }
-    const pulse = MW.pulseSeconds(song.deftempo || 33, song.tempo2 || 6, song.bpmMode, song.linesPerBeat);
-    const estimate = Math.max(1, lines * (song.tempo2 || 6) * pulse * 1.3 + 8);
-    const seconds = Math.min(maxSeconds, estimate);
-    const frames = Math.max(1, Math.ceil(seconds * sampleRate));
 
     if (typeof OfflineAudioContext === 'undefined') {
       throw new Error('This browser cannot render audio offline');
     }
-    const ctx = new OfflineAudioContext(2, frames, sampleRate);
-
     if (this.playing) this.stop();
-    const savedAudio = audio.snapshot();
-    const oldState = {
-      song: this.song, seqPos: this.seqPos, blockIdx: this.blockIdx,
-      line: this.line, tick: this.tick, tempo: this.tempo, tempo2: this.tempo2,
-      playing: this.playing
-    };
-    const oldOnRow = this.onRow;
-    const oldOnStop = this.onStop;
-    const oldSync = this.sync;
 
-    /* offline buffers must come from the offline context */
-    for (const inst of song.instruments) {
-      if (!inst) continue;
-      inst._abuf = null; inst._abufKey = null;
-      inst._synthBuf = null; inst._synthKey = null;
+    const { seconds, truncated } = this.measureSong(song, opts.maxSeconds);
+    const ctx = new OfflineAudioContext(2, Math.ceil((seconds + EXPORT_FADE) * sampleRate), sampleRate);
+    const copy = this.offlineCopy(song);
+
+    const live = audio.snapshot();
+    try {
+      audio.useContext(ctx);
+      const level = /** @type {any} */ (audio.master).gain;
+      level.setValueAtTime(level.value, seconds);
+      level.linearRampToValueAtTime(0, seconds + EXPORT_FADE);
+      advance(copy, seconds - 1e-6);
+    } finally {
+      audio.restore(live);
     }
-
-    audio.useContext(ctx);
-    this.onRow = null;
-    this.onStop = null;
-    this.sync = false;
-    this.offline = true;
-    this.offlineDone = false;
-    this.playing = false;
-    this.setSong(song);
-    this.playing = true;
-    this.nextTime = 0;
-    this.errors = 0;
-
-    let guard = 0;
-    while (this.playing && !this.offlineDone && this.nextTime < seconds && guard++ < 5_000_000) {
-      this.step(this.nextTime);
-      this.nextTime += this.pulse;
-    }
-
-    this.playing = false;
-    this.offline = false;
-    this.offlineDone = false;
-    this.onRow = oldOnRow;
-    this.onStop = oldOnStop;
-    this.sync = oldSync;
-    audio.restore(savedAudio);
-    Object.assign(this, oldState);
-    this.playing = false;
-    this.channels = [];
-    for (let i = 0; i < 16; i++) this.channels.push(this.newChannel(i));
 
     const rendered = await ctx.startRendering();
-    for (const inst of song.instruments) {
-      if (!inst) continue;
-      inst._abuf = null; inst._abufKey = null;
-      inst._synthBuf = null; inst._synthKey = null;
-    }
 
-    /* trim the tail so the file does not carry minutes of silence */
+    /* trim the tail so the file does not carry silence */
     const left = rendered.getChannelData(0);
     const right = rendered.getChannelData(1);
     let last = rendered.length - 1;
     while (last > 0 && Math.abs(left[last]) < 1e-4 && Math.abs(right[last]) < 1e-4) last--;
     const end = Math.min(rendered.length, last + Math.ceil(sampleRate * 0.2));
-    return {
-      buffer: rendered,
-      end,
-      duration: end / sampleRate,
-      sampleRate,
-      truncated: estimate > maxSeconds
-    };
+    return { buffer: rendered, end, duration: end / sampleRate, sampleRate, truncated };
   };
 
   MW.voicePreview = function (note, insIdx) {
