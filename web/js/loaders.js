@@ -821,9 +821,21 @@
     const order = [];
     for (let i = 0; i < 128; i++) order.push(u8(dv, pos++));
     pos += 4;                       // the 4 byte format signature, M.K. and friends
-    let maxOrd = 0;
-    for (let i = 0; i < songLen; i++) if (order[i] < 128) maxOrd = Math.max(maxOrd, order[i]);
-    const numPat = Math.min(128, maxOrd + 1);
+    /* Samples follow every stored pattern, so patterns the song never plays
+       still count. Some files leave junk after the playing part of the order:
+       when counting it would run past the file, count the playing part only. */
+    const count = n => order.slice(0, n).reduce((most, p) => (p < 128 ? Math.max(most, p + 1) : most), 1);
+    const patternsEnd = n => pos + n * 256 * channels;
+    const sampleBytes = smpInfo.reduce((sum, info) => sum + info.len, 0);
+    const all = count(128), used = count(songLen);
+    const room = dv.byteLength - sampleBytes;
+    const allFit = patternsEnd(all) <= room || (patternsEnd(used) > room && patternsEnd(all) <= dv.byteLength);
+    const numPat = allFit ? all : used;
+    if (patternsEnd(numPat) > dv.byteLength) {
+      const err = new Error('This MOD file is cut short. Try another copy.');
+      /** @type {any} */ (err).friendly = true;
+      throw err;
+    }
 
     // patterns
     const blocks = [];
@@ -875,7 +887,8 @@
       inst.name = info.name;
       inst.volume = storedVolume(info.vol, info.len > 0);
       inst.transpose = 0;
-      inst.data = info.len ? pcm8(dv, pos, Math.min(info.len, dv.byteLength - pos)) : null;
+      const len = MW.clamp(dv.byteLength - pos, 0, info.len);
+      inst.data = len ? pcm8(dv, pos, len) : null;
       pos += info.len;
       if (info.replen > 1) { inst.loop = info.rep; inst.looplen = info.replen; }
       s.instruments[i] = inst;
@@ -1063,7 +1076,8 @@
   MW.detectFile = function (buffer) {
     if (MW.isLHA && MW.isLHA(new Uint8Array(buffer))) return 'archive';
     let song = null;
-    try { song = MW.loadModule(buffer); } catch (e) { /* not a module */ }
+    /* a friendly error is about a song, so opening it as one shows why */
+    try { song = MW.loadModule(buffer); } catch (e) { if (/** @type {any} */ (e).friendly) return 'song'; }
     return song ? 'song' : 'instrument';
   };
 
