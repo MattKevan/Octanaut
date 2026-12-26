@@ -180,3 +180,17 @@ test('a synth stored with volume 0 loads at 64', () => {
   i.synth = mw.createSynth();
   assert.equal(mw.loadModule(mw.writeMMD1(s)).instruments[0].volume, 64);
 });
+
+test('8SVX saves the pitch the sample plays at', () => {
+  const mw = runtime(['loaders', 'writer']);
+  const i = mw.createInstrument();
+  Object.assign(i, { c2rate: 8363, samplerate: 16726, data: new Float32Array(4) });
+  assert.equal(mw.loadInstrument(mw.write8SVX(i)).c2rate, 8363);
+});
+
+test('8SVX refuses a rate it cannot hold', () => {
+  const mw = runtime(['writer']);
+  const i = mw.createInstrument();
+  Object.assign(i, { c2rate: 70000, samplerate: 8363, data: new Float32Array(4) });
+  assert.throws(() => mw.write8SVX(i), /IFF cannot store a pitch this high\. Save as WAV instead\./);
+});

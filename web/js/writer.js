@@ -89,8 +89,10 @@
       ? Float32Array.from({ length: source.length }, (_, i) => ((source[i] || 0) + (inst.dataR[i] || 0)) / 2)
       : source;
     const name = (inst.name || 'sample').slice(0, 30) + '\0';
-    const rate = Math.round(inst.samplerate || inst.c2rate || 8363);
-    if (rate < 1 || rate > 65535) throw new Error('8SVX sample rate must fit in 16 bits');
+    /* IFF has one rate, and the loader plays C-2 at it. The rate the data was
+       recorded at would reopen the sample at a different pitch. */
+    const rate = Math.max(1, Math.round(inst.c2rate || 8363));
+    if (rate > 65535) throw new Error('IFF cannot store a pitch this high. Save as WAV instead.');
     const size = 12 + 28 + 8 + name.length + (name.length & 1) + 8 + data.length + (data.length & 1);
     const buffer = new ArrayBuffer(size);
     const dv = new DataView(buffer);
