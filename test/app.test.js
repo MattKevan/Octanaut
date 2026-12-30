@@ -348,6 +348,24 @@ test('mutes survive the player being given a song again', () => {
   assert.equal(mw.player.gainFor(mw.player.channels[0]), 0.26);
 });
 
+test('raising the track count above 8 leaves split-channel speeds', () => {
+  const mw = setup();
+  mw.app.song.flags.eightchannel = 1;
+  mw.ops.setTracks(8);
+  assert.equal(mw.app.song.channels, 8);
+  assert.ok(mw.app.song.flags.eightchannel);
+  mw.ops.setTracks(16);
+  assert.equal(mw.app.song.channels, 16);
+  assert.ok(!mw.app.song.flags.eightchannel);
+});
+
+test('clearing the song leaves split-channel speeds', () => {
+  const mw = setup();
+  mw.app.song.flags.eightchannel = 1;
+  mw.runAction('misc-clear');
+  assert.ok(!mw.app.song.flags.eightchannel);
+});
+
 test('choosing 4 channels leaves split-channel speeds', () => {
   const first = setup();
   first.app.song.flags.eightchannel = 1;

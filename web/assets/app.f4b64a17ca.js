@@ -235,6 +235,7 @@
       MW.resizeBlock(b, n, b.lines);
       app.cursor.track = Math.min(app.cursor.track, n - 1);
       if (app.song.channels < n) app.song.channels = n;
+      if (app.song.channels > 8) app.song.flags.eightchannel = 0;
       refreshAll();
     },
 
@@ -2821,6 +2822,7 @@
       'misc-clear': () => {
         app.song.blocks = [MW.createBlock(app.song.channels, 64)];
         app.song.playseq = [0];
+        app.song.flags.eightchannel = 0;
         app.cursor = { block: 0, line: 0, track: 0, field: 0, seq: 0 };
         refreshAll();
       },

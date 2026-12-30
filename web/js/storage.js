@@ -109,6 +109,7 @@
       if (!Array.isArray(part.playseq) || !part.playseq.length) part.playseq = [0];
       if (!Array.isArray(part.trkvol)) part.trkvol = new Array(16).fill(64);
       if (!part.flags) part.flags = {};
+      if (part.mixing) part.flags.eightchannel = 0;
     });
     root.multis = list.slice(1);
 

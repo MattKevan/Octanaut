@@ -110,6 +110,26 @@ test('revive rejects a missing, newer or damaged snapshot', () => {
   assert.equal(mw.storageRevive({ ...good, songList: [{ blocks: [{}] }] }), null);
 });
 
+test('reviving clears split speed from mixing songs in every slot', () => {
+  const { mw, app, song } = setup();
+  const second = mw.createSong();
+  second.name = 'second';
+  song.multis = [second];
+  app.songList = [song, second];
+  const snap = mw.storageSnapshot(app);
+  snap.songList[0].mixing = true;
+  snap.songList[0].flags.eightchannel = 64;
+  snap.songList[1].mixing = true;
+  snap.songList[1].flags.eightchannel = 64;
+  const split = mw.createSong();
+  split.flags.eightchannel = 64;
+  snap.songList.push(split);
+  const back = mw.storageRevive(snap);
+  assert.equal(back.songList[0].flags.eightchannel, 0);
+  assert.equal(back.songList[1].flags.eightchannel, 0);
+  assert.equal(back.songList[2].flags.eightchannel, 64);
+});
+
 test('the memory adapter writes alternating slots and falls back to the last good one', async () => {
   const { mw, app } = setup();
   mw.app = app;
