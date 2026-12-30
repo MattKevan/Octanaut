@@ -230,4 +230,41 @@ for (const version of [0, 1]) {
       assert.equal(mw.pulseSeconds(s.deftempo, s), mw.pulseSeconds(33));
     }
   });
+
+  const modeBits = (buffer) => {
+    const dv = new DataView(buffer);
+    const song = dv.getUint32(8, false);
+    return { flags: dv.getUint8(song + 767), flags2: dv.getUint8(song + 768) };
+  };
+
+  test(`MMD${version} writes the channel mode bits for every song kind`, () => {
+    const mw = runtime(['writer']);
+    const cases = [
+      ['split', s => { s.flags.eightchannel = 1; }, true, false],
+      ['mixing', s => { s.mixing = true; }, false, true],
+      ['made here', () => {}, true, true],
+      ['four channels', s => { s.channels = 4; }, false, false]
+    ];
+    for (const [name, set, split, mixing] of cases) {
+      const s = name === 'four channels' ? mw.createSong() : eightTracks(mw);
+      set(s);
+      const bits = modeBits(mw['writeMMD' + version](s));
+      assert.equal(!!(bits.flags & 0x40), split, `${name}: flags 0x40`);
+      assert.equal(!!(bits.flags2 & 0x80), mixing, `${name}: flags2 0x80`);
+    }
+  });
+
+  test(`MMD${version} keeps split and made-here modes in a multi-module`, () => {
+    const mw = runtime(['loaders', 'writer']);
+    const first = eightTracks(mw);
+    first.flags.eightchannel = 1;
+    const second = eightTracks(mw);
+    const out = mw.loadModule(mw['writeMMD' + version](first, [second]));
+    assert.ok(out.flags.eightchannel);
+    assert.ok(!out.mixing);
+    const other = out.multis && out.multis[0];
+    assert.ok(other, 'second song missing');
+    assert.ok(!other.flags.eightchannel);
+    assert.ok(!other.mixing);
+  });
 }

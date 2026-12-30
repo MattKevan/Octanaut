@@ -109,6 +109,14 @@ test('BPM songs play at the same tick length whatever the ticks per line', () =>
   near(player.measureSong(song).seconds, 6 * 0.02 + 3 * 0.02 + 0.02 + 2 * 0.0125 + 3 * 0.0125);
 });
 
+test('a split-channel song follows a tempo change mid-song', () => {
+  const { player, song } = setup({ commands: [[1, 0x0f, 8]] });
+  Object.assign(song, { channels: 8, deftempo: 3 });
+  song.flags.eightchannel = 1;
+  /* 7 ticks at 152 BPM, then 17 ticks at 110 BPM */
+  near(player.measureSong(song).seconds, 7 * (2.5 / 152) + 17 * (2.5 / 110));
+});
+
 test('a repeating song is measured once', () => {
   const { player, song, row } = setup({ commands: [[3, 0x0b, 0]] });
   const { seconds, truncated } = player.measureSong(song);

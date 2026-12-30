@@ -378,6 +378,13 @@ test('choosing 4 channels leaves split-channel speeds', () => {
   assert.ok(second.app.song.flags.eightchannel);
 });
 
+test('choosing 5 channels keeps split-channel speeds', () => {
+  const mw = setup();
+  mw.app.song.flags.eightchannel = 1;
+  mw.runAction('chmode-5');
+  assert.ok(mw.app.song.flags.eightchannel);
+});
+
 test('auditioning an instrument uses its own channel', () => {
   const mw = setup();
   const inst = mw.app.song.instruments[0] = mw.createInstrument('sample');
