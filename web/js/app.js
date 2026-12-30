@@ -2848,6 +2848,7 @@
     if (act.startsWith('chmode-')) return () => {
       const n = parseInt(act.slice(7), 10);
       app.song.channels = n;
+      if (n <= 4) app.song.flags.eightchannel = 0;
       MW.player.setSong(app.song);
       refreshAll();
     };

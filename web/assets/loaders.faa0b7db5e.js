@@ -224,7 +224,6 @@
       s.flags.jump8th = flags & 0x04;
       s.flags.volhex = flags & 0x10;
       s.flags.stslide = flags & 0x20;
-      s.flags.eightchannel = flags & 0x40;
       s.tempo2 = u8(dv, songPtr + 769) || 6;
       for (let i = 0; i < 16; i++) s.trkvol[i] = u8(dv, songPtr + 770 + i) || 64;
       s.mastervol = u8(dv, songPtr + 786) || 64;
@@ -234,7 +233,11 @@
       const flags2 = u8(dv, songPtr + 768);
       s.bpmMode = !!(flags2 & 0x20);
       s.linesPerBeat = (flags2 & 0x1f) + 1;
-      s.mixing = !!(flags2 & 0x80);
+      /* 0x40 alone is split channel; both bits mark a song made here */
+      const split = flags & 0x40;
+      const mixing = flags2 & 0x80;
+      s.flags.eightchannel = !!(split && !mixing);
+      s.mixing = !!(mixing && !split);
 
       if (id >= 2) {
         /* MMD2/MMD3 replace the inline playseq with a section table and a

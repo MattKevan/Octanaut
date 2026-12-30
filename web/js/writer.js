@@ -285,11 +285,14 @@
       if (s.flags.jump8th) flags |= 0x04;
       if (s.flags.volhex) flags |= 0x10;
       if (s.flags.stslide) flags |= 0x20;
-      if ((s.channels || 4) > 4) flags |= 0x40;
+      const split = !!(s.flags && s.flags.eightchannel);
+      const mixing = !split && !!s.mixing;
+      const many = !split && !mixing && (s.channels || 4) > 4;
+      if (split || many) flags |= 0x40;
       dv.setUint8(p, flags); p += 1;
       let flags2 = (Math.max(1, s.linesPerBeat || 1) - 1) & 0x1f;
       if (s.bpmMode) flags2 |= 0x20;
-      if (s.mixing) flags2 |= 0x80;
+      if (mixing || many) flags2 |= 0x80;
       dv.setUint8(p, flags2); p += 1;
       dv.setUint8(p, s.tempo2 || 6); p += 1;
       for (let k = 0; k < 16; k++) dv.setUint8(p + k, s.trkvol[k] || 64);
@@ -521,12 +524,15 @@
       if (s.flags.jump8th) flags |= 0x04;
       if (s.flags.volhex) flags |= 0x10;
       if (s.flags.stslide) flags |= 0x20;
-      if ((s.channels || 4) > 4) flags |= 0x40;
+      const split = !!(s.flags && s.flags.eightchannel);
+      const mixing = !split && !!s.mixing;
+      const many = !split && !mixing && (s.channels || 4) > 4;
+      if (split || many) flags |= 0x40;
       dv.setUint8(p, flags); p += 1;
 
       let flags2 = (Math.max(1, s.linesPerBeat || 1) - 1) & 0x1f;
       if (s.bpmMode) flags2 |= 0x20;
-      if (s.mixing) flags2 |= 0x80;
+      if (mixing || many) flags2 |= 0x80;
       dv.setUint8(p, flags2); p += 1;
 
       dv.setUint8(p, s.tempo2 || 6); p += 1;

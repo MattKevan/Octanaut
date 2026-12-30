@@ -348,6 +348,18 @@ test('mutes survive the player being given a song again', () => {
   assert.equal(mw.player.gainFor(mw.player.channels[0]), 0.26);
 });
 
+test('choosing 4 channels leaves split-channel speeds', () => {
+  const first = setup();
+  first.app.song.flags.eightchannel = 1;
+  first.runAction('chmode-4');
+  assert.ok(!first.app.song.flags.eightchannel);
+
+  const second = setup();
+  second.app.song.flags.eightchannel = 1;
+  second.runAction('chmode-6');
+  assert.ok(second.app.song.flags.eightchannel);
+});
+
 test('auditioning an instrument uses its own channel', () => {
   const mw = setup();
   const inst = mw.app.song.instruments[0] = mw.createInstrument('sample');

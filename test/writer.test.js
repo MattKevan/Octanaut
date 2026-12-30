@@ -194,3 +194,40 @@ test('8SVX refuses a rate it cannot hold', () => {
   Object.assign(i, { c2rate: 70000, samplerate: 8363, data: new Float32Array(4) });
   assert.throws(() => mw.write8SVX(i), /IFF cannot store a pitch this high\. Save as WAV instead\./);
 });
+
+for (const version of [0, 1]) {
+  const eightTracks = mw => {
+    const s = mw.createSong();
+    s.channels = 8;
+    s.blocks = [mw.createBlock(8, 64)];
+    return s;
+  };
+
+  test(`MMD${version} a split-channel song stays split when saved`, () => {
+    const mw = runtime(['loaders', 'writer']);
+    const s = eightTracks(mw);
+    s.flags.eightchannel = 1;
+    const out = mw.loadModule(mw['writeMMD' + version](s));
+    assert.ok(out.flags.eightchannel);
+    assert.ok(!out.mixing);
+  });
+
+  test(`MMD${version} a mixing song is not marked split when saved`, () => {
+    const mw = runtime(['loaders', 'writer']);
+    const s = eightTracks(mw);
+    s.mixing = true;
+    const out = mw.loadModule(mw['writeMMD' + version](s));
+    assert.ok(!out.flags.eightchannel);
+    assert.equal(out.mixing, true);
+  });
+
+  test(`MMD${version} a song made here keeps its speed however often it is saved`, () => {
+    const mw = runtime(['loaders', 'writer']);
+    let s = eightTracks(mw);
+    s.deftempo = 33;
+    for (let i = 0; i < 3; i++) {
+      s = mw.loadModule(mw['writeMMD' + version](s));
+      assert.equal(mw.pulseSeconds(s.deftempo, s), mw.pulseSeconds(33));
+    }
+  });
+}
