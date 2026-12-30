@@ -91,7 +91,7 @@ The remaining functional gaps are note-length capture for MIDI key-up, the sampl
 | + / − / INS / DEL / INS↓ | yes | Plus append and remove for the last entry. |
 | Play song / Continue song / Play block / Continue block / Stop | yes | Jumps and block breaks restart the block in Play block. |
 | "D" — play block when a note is entered | yes | The D gadget in the Play panel. |
-| Primary tempo 1–240 | yes | |
+| Primary tempo 1–240 | yes | Loaded 5 to 8 channel songs use OctaMED's ten split-channel speeds. |
 | Secondary tempo 1–20 | yes | |
 | LP filter on/off | yes | Real biquad on the master bus. |
 | E1 / E2 / E3 equalisers | yes | E1 is the instrument/note bar graph under the info line, E2 the per-track V.U. meter from mid-height down, E3 the oscilloscope over the lower third of the editor. Intentional differences from the original: E1 snaps up and falls smoothly, E2 is wider and draws over the text, E3 spans each channel's full width with 2-px runs. All three switch off in split channel modes, and a right click outside the block editor toggles them. |
@@ -266,7 +266,7 @@ The remaining functional gaps are note-length capture for MIDI key-up, the sampl
 | Stereo instruments (type 0x20) | yes | Both channels kept; downmixed to mono in 8-bit mode. |
 | 8-bit / 16-bit render mode | yes | Depth switch in the Play panel, persisted. |
 | MMD2/MMD3 section tables | yes | Sections flattened into one play sequence. |
-| BPM mode and lines per beat | yes | flags2 bit 0x20 and the beat mask. |
+| BPM mode and lines per beat | yes | flags2 bit 0x20 and the beat mask. Tick length depends on BPM and lines per beat, so BPM is exact at 6 ticks per line. |
 | Multi-modules | yes | Click the song gadget in the status line to switch between them. |
 | Remap instruments on load | yes | Asks before merging instruments from an incoming module. |
 | Save as multi-module | yes | Writes a proper nextmod chain; every song shares the instrument table. Verified by re-import. |
