@@ -41,10 +41,30 @@ test('tempo 1-10 uses the SoundTracker counts and 11+ the 470000/tempo count', (
   assert.equal(MW.tempoCount(10), 24163);
   assert.equal(MW.tempoCount(33), Math.floor(470000 / 33));
   /* a tick at tempo 33 is about 20 ms, the classic 50 Hz line rate */
-  assert.ok(Math.abs(MW.pulseSeconds(33, 6, false, 4) - 0.020077) < 0.0001);
-  assert.equal(MW.tempoToBpm(33, 6, 4), 125);
-  /* BPM mode is independent of the table */
-  assert.ok(Math.abs(MW.pulseSeconds(120, 6, true, 4) - 0.020833) < 0.0001);
+  assert.ok(Math.abs(MW.pulseSeconds(33) - 0.020077) < 0.0001);
+});
+
+const close = (got, want) => assert.ok(Math.abs(got - want) < 1e-9, `${got} is not ${want}`);
+
+test('a BPM tick depends on tempo and lines per beat only', () => {
+  const song = { bpmMode: true, linesPerBeat: 4, flags: {} };
+  for (const tempo2 of [1, 3, 6, 9]) close(MW.pulseSeconds(125, { ...song, tempo2 }), 0.02);
+  close(MW.pulseSeconds(160, { ...song, linesPerBeat: 8 }), 10 / 1280);
+  close(MW.pulseSeconds(125, { bpmMode: true }), 0.02);
+});
+
+test('BPM tempos under 7 play at 111.5', () => {
+  const song = { bpmMode: true, linesPerBeat: 8, flags: {} };
+  close(MW.pulseSeconds(6, song), 2.5 / 111.5);
+  close(MW.pulseSeconds(7, song), 10 / 56);
+});
+
+test('split-channel songs have ten speeds of their own', () => {
+  const song = { flags: { eightchannel: 1 } };
+  const speeds = [179, 164, 152, 141, 131, 123, 116, 110, 104, 99];
+  speeds.forEach((bpm, i) => close(MW.pulseSeconds(i + 1, song), 2.5 / bpm));
+  close(MW.pulseSeconds(33, song), 2.5 / 99);
+  close(MW.pulseSeconds(9, { ...song, bpmMode: true, linesPerBeat: 1 }), 2.5 / 104);
 });
 
 test('volume arguments convert between decimal digits and hex', () => {

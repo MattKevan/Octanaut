@@ -397,27 +397,25 @@
     return Math.floor(470000 / t);
   };
 
+  /* OctaMED's ten split-channel (5-8 channel) speeds, in BPM. */
+  MW.SPLIT_BPM = [179, 164, 152, 141, 131, 123, 116, 110, 104, 99];
+
   /* seconds per pulse (one "tick").
      Modules saved by OctaMED Pro can carry a real BPM and a lines-per-beat
      value instead of the MED primary tempo; both live in flags2. */
-  MW.pulseSeconds = function (tempo, tempo2, bpmMode, linesPerBeat) {
-    if (bpmMode) {
+  MW.pulseSeconds = function (tempo, song) {
+    const s = song || {};
+    if (s.flags && s.flags.eightchannel) {
+      const t = Math.min(10, Math.max(1, Math.round(tempo || 0)));
+      return 2.5 / MW.SPLIT_BPM[t - 1];
+    }
+    if (s.bpmMode) {
       const bpm = Math.max(1, tempo);
-      const lines = Math.max(1, linesPerBeat || 4);
-      return 60 / (bpm * lines * Math.max(1, tempo2));
+      if (bpm < 7) return 2.5 / 111.5;
+      const lines = Math.max(1, s.linesPerBeat || 4);
+      return 10 / (bpm * lines);
     }
     return MW.tempoCount(tempo) / MW.E_CLOCK;
-  };
-
-  MW.tempoToBpm = function (tempo, tempo2, linesPerBeat) {
-    const pulse = MW.pulseSeconds(tempo, tempo2, false, linesPerBeat);
-    const lines = Math.max(1, linesPerBeat || 4);
-    return Math.round((1 / pulse) / Math.max(1, tempo2) * 60 / lines);
-  };
-
-  MW.bpmOf = function (tempo, song) {
-    if (song && song.bpmMode) return Math.max(1, tempo);
-    return MW.tempoToBpm(tempo, song ? song.tempo2 : 6);
   };
 
   MW.clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

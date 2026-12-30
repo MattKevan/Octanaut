@@ -82,7 +82,7 @@ function setup({ lines = 4, commands = [], blocks = 1, tracks = 1, Context = fak
   mw.toast = () => {};
   mw.player.setSong(song);
   mw.emit = name => events.push(name);
-  const pulse = mw.pulseSeconds(33, 6);
+  const pulse = mw.pulseSeconds(33);
   return { mw, song, inst, player: mw.player, made, events, pulse, row: n => n * 6 * pulse };
 }
 const near = (got, want) => assert.ok(Math.abs(got - want) < 1e-6, `${got} is not ${want}`);
@@ -100,6 +100,13 @@ test('a song is measured to its last row', () => {
 test('tempo and speed changes count', () => {
   const { player, song, pulse } = setup({ commands: [[0, 0x09, 3]] });
   near(player.measureSong(song).seconds, 4 * 3 * pulse);
+});
+
+test('BPM songs play at the same tick length whatever the ticks per line', () => {
+  const { player, song } = setup({ commands: [[1, 0x09, 3], [2, 0x0f, 200]] });
+  Object.assign(song, { bpmMode: true, linesPerBeat: 4, deftempo: 125, tempo2: 6 });
+  /* row 0 has 6 ticks; the 09 takes effect on row 1, the 0F after row 2's first tick */
+  near(player.measureSong(song).seconds, 6 * 0.02 + 3 * 0.02 + 0.02 + 2 * 0.0125 + 3 * 0.0125);
 });
 
 test('a repeating song is measured once', () => {

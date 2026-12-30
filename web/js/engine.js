@@ -412,7 +412,9 @@
     step(time) {
       const song = this.song;
       if (!song) return;
-      this.pulse = MW.pulseSeconds(this.tempo, this.tempo2, this.song.bpmMode, this.song.linesPerBeat) / (this.rate || 1);
+      /* OctaMED's BPM is only exact at 6 ticks per line, so the tick length
+         ignores the ticks per line */
+      this.pulse = MW.pulseSeconds(this.tempo, song) / (this.rate || 1);
 
       const block = song.blocks[this.blockIdx];
       if (!block) { this.stop(); return; }
